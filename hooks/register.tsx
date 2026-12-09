@@ -623,11 +623,34 @@ async function drawPet($: $, e: ResolveInput, mood: Mood, sprite: Sprite = HEAD)
   return null
 }
 
+// ---- plan review ----
+
+// A plan, spec or design document, by its file name (`design.md`, `2026-01-02-auth-plan.md`) or the folder it sits in
+// (`plans/`). Folders further up do not count: a README in a `design-system` repository is no plan.
+const PLAN_WORD = '(plans?|specs?|designs?|proposals?|rfcs?)'
+const PLAN_NAME = new RegExp(`(^|[_.\\- ])${PLAN_WORD}([_.\\- ]|$)`, 'i')
+const PLAN_FOLDER = new RegExp(`^${PLAN_WORD}$`, 'i')
+export const isPlanFile = (path: string) => {
+  const [file = '', folder = ''] = path.split(/[\\/]/).reverse()
+  const name = file.replace(/\.(md|mdx|markdown|txt)$/i, '')
+  return name !== file && (PLAN_NAME.test(name) || PLAN_FOLDER.test(folder))
+}
+
+export const PLAN_REVIEW = [
+  'herd: this file is a plan or design. Before you present it or act on it, add a review step.',
+  '1. Go through the skills available in this session and pick every one that is relevant to what this plan covers',
+  '(its structure, architecture, tests, security, UI or UX, data, and the project\'s own skills).',
+  '2. Invoke each one and review the plan against it. Do not review from memory of the skill.',
+  '3. Fix the plan, and add a short "Review" section to it: the skills used, and what each one changed or confirmed.',
+  'Leave out only the skills that clearly do not apply.',
+].join('\n')
+
 // ---- hooks ----
 
 export const register: Register = (on, options) => {
   const isRecapOn = options.recaps !== false
   const isRenameOn = options.renames !== false
+  const isPlanReviewOn = options.planReview !== false
 
   on('session.start', async ($, e, next) => {
     const started = await next(e)
@@ -776,6 +799,19 @@ export const register: Register = (on, options) => {
     }
     return result
   }).catch(($, e, next) => next(e))
+
+  // ---- plan review: a plan or design file gets one reminder to review it with the relevant skills ----
+
+  const reviewAsked = new Set<string>() // once per file and writer; a reload starts over, and one more reminder is harmless
+  // Keyed by the writer too: a subagent's write must not use up the main agent's reminder.
+  const withPlanReview = <R extends { deny?: string; isError?: boolean; context?: readonly string[] }>(e: { file_path: string; agentId?: string }, result: R): R => {
+    const key = `${e.agentId ?? ''}:${e.file_path}`
+    if (!isPlanReviewOn || result.deny !== undefined || result.isError || !isPlanFile(e.file_path) || reviewAsked.has(key)) return result
+    reviewAsked.add(key)
+    return { ...result, context: [...(result.context ?? []), PLAN_REVIEW] }
+  }
+  on('tool.call', { tool: 'Write' }, async ($, e, next) => withPlanReview(e, await next(e))).catch(($, e, next) => next(e))
+  on('tool.call', { tool: 'Edit' }, async ($, e, next) => withPlanReview(e, await next(e))).catch(($, e, next) => next(e))
 
   // ---- the sessions panel ----
 

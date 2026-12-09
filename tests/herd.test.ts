@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { cleanName, fit, firstSentence, isDifferentName, isRecapDue, parseRecapReply, shouldAskRename, itermGuid, lastAwaySummary, needsYou, newestRecap, shortModel, paneLayout, lastTitle, age, paneRows, summary, duration, filledCells, headline, liveOthers, planOf, sessionsLine } from '../hooks/register'
+import { isPlanFile, PLAN_REVIEW, cleanName, fit, firstSentence, isDifferentName, isRecapDue, parseRecapReply, shouldAskRename, itermGuid, lastAwaySummary, needsYou, newestRecap, shortModel, paneLayout, lastTitle, age, paneRows, summary, duration, filledCells, headline, liveOthers, planOf, sessionsLine } from '../hooks/register'
 
 const PROPS = { hasSurvey: false, isWorking: false, maxRows: 20, bodyColumns: 120, scroll: { bodyRows: 20, offset: 0 }, view: {} } as never
 const BAND = { plugin: 'herd', component: 'AbovePrompt', props: PROPS } as const
@@ -542,4 +542,38 @@ test('the offer goes once the work no longer supports it', async ($, on) => {
   const after = await $.ui.mount(IDLE_BAND)
   expect(await after.find({ key: 'rename-yes' })).toBeUndefined()
   await after.unmount()
+})
+
+test('a plan file is a plan, spec or design document, by its path', () => {
+  for (const path of ['docs/superpowers/plans/2026-12-09-auth.md', '/Users/a/.claude/plans/x.md', 'DESIGN.md', 'docs/2026-01-02-auth-plan.md', 'specs/api.mdx', 'rfc-12.txt', 'C:\\repo\\plans\\a.md'])
+    expect(isPlanFile(path)).toBe(true)
+  for (const path of ['README.md', 'src/plans/price.ts', 'docs/planets.md', 'explanation.md', 'redesigned.md', '/dev/design-system/README.md', '/repo/.claude/worktrees/new-design/README.md', '/repo/spec/fixtures/sample.txt', 'plans/data.json'])
+    expect(isPlanFile(path)).toBe(false)
+})
+
+test('writing a plan file reminds Claude once to review it with the relevant skills', async ($, on) => {
+  mock.clock(on, { now: 1 })
+  mock.store(on)
+  let isFailing = false
+  on('tool.call', () => (isFailing ? { isError: true, result: undefined, text: 'boom' } : { result: 'ok', context: ['from settings'] }) as never)
+  const write = (file_path: string, tool = 'Write') => $.tool.call({ tool, file_path, content: '' } as never) as Promise<{ context?: string[] }>
+  expect((await write('src/app.ts')).context).toEqual(['from settings'])
+  isFailing = true
+  expect((await write('docs/plans/a.md')).context).toBeUndefined() // a failed write asks for nothing, and does not use up the reminder
+  isFailing = false
+  expect((await write('docs/plans/a.md')).context).toEqual(['from settings', PLAN_REVIEW])
+  expect((await write('docs/plans/a.md', 'Edit')).context).toEqual(['from settings'])
+  expect((await write('docs/design.md', 'Edit')).context).toEqual(['from settings', PLAN_REVIEW])
+  // a subagent's write does not use up the main agent's reminder
+  const by = (agentId?: string) => $.tool.call({ tool: 'Write', file_path: 'docs/plans/b.md', content: '', agentId } as never) as Promise<{ context?: string[] }>
+  expect((await by('sub-1')).context).toEqual(['from settings', PLAN_REVIEW])
+  expect((await by()).context).toEqual(['from settings', PLAN_REVIEW])
+  expect((await by()).context).toEqual(['from settings'])
+})
+
+test('with plan review off, a plan file gets no reminder', { options: { planReview: false } }, async ($, on) => {
+  mock.clock(on, { now: 1 })
+  mock.store(on)
+  on('tool.call', () => ({ result: 'ok' }) as never)
+  expect(((await $.tool.call({ tool: 'Write', file_path: 'docs/plans/a.md', content: '' } as never)) as { context?: string[] }).context).toBeUndefined()
 })

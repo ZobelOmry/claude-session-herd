@@ -8,10 +8,10 @@ herd is a Claude Code plugin ("mod"): a side pane that lists every running Claud
 
 ## Files
 
-- `hooks/register.tsx` — everything: snapshots, pane, band, recaps, renames, commands.
+- `hooks/register.tsx` — everything: snapshots, pane, band, recaps, renames, plan review, commands.
 - `hooks/collie.ts` — the dog's frames: one letter per pixel, two pixel rows per terminal row, one frame per 500 ms.
 - `types/index.d.ts` — the `$.state` contract; every new atom is declared here.
-- `.claude-plugin/plugin.json` — name `herd`, `userConfig` options (`recaps`, `renames`); `marketplace.json` makes `/plugin install herd --marketplace ZobelOmry/claude-session-herd` work.
+- `.claude-plugin/plugin.json` — name `herd`, `userConfig` options (`recaps`, `renames`, `planReview`); `marketplace.json` makes `/plugin install herd --marketplace ZobelOmry/claude-session-herd` work.
 - `assets/` — README images, rendered with made-up demo sessions (never a capture of real session titles).
 - `assets/stage/stage.html?scene=hero|gif|moods|widths|recap|logo` — the page the images are rendered from (headless Chrome `--screenshot --force-device-scale-factor=2`; the GIF is `&frame=N` frames joined with ffmpeg). Its `sprites.js` is a hand copy of the dog: when `hooks/collie.ts` changes, update it too.
 
@@ -23,6 +23,7 @@ herd is a Claude Code plugin ("mod"): a side pane that lists every running Claud
 - One Haiku call per turn at most, once per 5 min per session, never two in flight; it returns the recap and the rename name together. `recaps: false` means no model call at all.
 - A suggested name passes `cleanName()` before it reaches `/rename`; the rename fallback never writes into the prompt box.
 - A name set with `/rename` (`customTitle`) wins over Claude Code's `aiTitle`.
+- Plan review is a reminder, never a block: `isPlanFile(path)` decides by the file name and its own folder alone, the `Write` / `Edit` hooks append `PLAN_REVIEW` to the result's `context` once per file and writer (main agent or subagent) per module load, and a denied or failed write gets none. It makes no model call and keeps the context other hooks attached.
 
 ## Done loop: every change, before saying done
 

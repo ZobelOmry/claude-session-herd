@@ -15,6 +15,12 @@
       "title": "Rename suggestions",
       "description": "Now and then, offer a new session name based on the work (from the same Haiku call as the recap, so no extra tokens). At most once an hour per session.",
       "default": true
+    },
+    "planReview": {
+      "type": "boolean",
+      "title": "Plan review",
+      "description": "When Claude writes a plan, spec or design file, remind it once to review the file with every relevant skill before it shows you the plan. No model call of its own.",
+      "default": true
     }
   }
 }

@@ -85,6 +85,10 @@ The dog acts out what the session you're in is doing:
 
 Type `/pet-demo` to watch all five. Type `/pet` if you'd rather work alone.
 
+### Sends every plan through a review
+
+When Claude writes a plan, spec or design file (a `plans/` or `specs/` folder, `design.md`, `auth-plan.md`, a plan-mode plan), herd reminds it, once per file, to review the plan with every skill that is relevant before it shows you the plan, and to record in a "Review" section which skills it used and what they changed. The reminder is a note only Claude reads. It costs no model call of its own.
+
 ### Fits whatever width you give it
 
 <p align="center"><img src="assets/widths.png" width="860" alt="The panel at 62, 44 and 34 columns: the sitting dog with the meters beside it, short labels, then the compact head with the meters underneath"></p>
@@ -106,6 +110,7 @@ Wide: the whole dog sits beside the meters. Narrower: labels shorten to `ctx` / 
 |---|---|---|
 | **Fresh recaps** | on | After a turn ends, ask Haiku for a one-line recap (at most one per session every 5 minutes). Off: herd makes no model calls at all, and rows show only Claude Code's own recaps. |
 | **Rename suggestions** | on | Offer a better session name now and then, from the same Haiku call. Needs Fresh recaps. |
+| **Plan review** | on | Remind Claude, once per plan, spec or design file, to review it with every relevant skill. Off: no reminder. |
 
 Change them in `/config`, where each shows as a row of its own.
 
