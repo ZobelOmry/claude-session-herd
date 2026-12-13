@@ -637,14 +637,66 @@ export const isPlanFile = (path: string) => {
   return name !== file && (PLAN_NAME.test(name) || PLAN_FOLDER.test(folder))
 }
 
-export const PLAN_REVIEW = [
-  'herd: this file is a plan or design. Before you present it or act on it, add a review step.',
-  '1. Go through the skills available in this session and pick every one that is relevant to what this plan covers',
-  '(its structure, architecture, tests, security, UI or UX, data, and the project\'s own skills).',
-  '2. Invoke each one and review the plan against it. Do not review from memory of the skill.',
-  '3. Fix the plan, and add a short "Review" section to it: the skills used, and what each one changed or confirmed.',
-  'Leave out only the skills that clearly do not apply.',
+export const PLAN_REVIEW_ROUNDS = 3
+
+// The prompt the reviewer gets, word for word. herd writes it, with the real path, so the writer of the plan
+// cannot pass on its own context or its view of the plan: the review is as blind as a code review's.
+// Letters, not numbers, so its steps do not mix with the numbered steps of the note around it.
+export const reviewerPrompt = (path: string, project: string) => [
+  `Review the plan, spec or design in the file \`${path}\`. It is for the project in \`${project}\`.`,
+  'You have no other context, and that is on purpose: judge the file as a new reader.',
+  'a. Read the file, and the CLAUDE.md files of the project. Look at the project\'s code where the plan depends on it.',
+  'b. Go through the skills available to you and pick every one that is relevant to what the plan covers',
+  '(its structure, architecture, tests, security, UI or UX, data, and the project\'s own skills). Invoke each one',
+  'and check the plan against it. Do not review from memory of the skill.',
+  'c. Report the findings, most severe first. For each: the skill, the section, the problem and the fix.',
+  'A step that only makes sense with context the file does not give is a finding too.',
+  'd. End with the skills you used and the ones you left out. If you find nothing, say so.',
+  'Do not edit the file or any other file.',
 ].join('\n')
+
+export const PROMPT_START = '=== REVIEWER PROMPT START (do not send this line) ==='
+export const PROMPT_END = '=== REVIEWER PROMPT END (do not send this line) ==='
+
+export const planReviewNote = (path: string, project: string) => [
+  'herd: this file is a plan or design. Before you present it or act on it, have it reviewed.',
+  'If you have the Agent tool: do not review the plan yourself. You wrote it, so your review is biased. Instead:',
+  '1. Start one reviewer with the Agent tool, subagent_type general-purpose, never `fork` (a fork gets your context).',
+  'Send it the text between the two marker lines, word for word, without the marker lines.',
+  'Add no summary, reasons or part of this conversation.',
+  PROMPT_START,
+  reviewerPrompt(path, project),
+  PROMPT_END,
+  '2. Fix the plan for each real finding. A finding you rejected before that comes back counts as handled.',
+  `3. Repeat steps 1 and 2 with a new fresh reviewer each time. The first review is round 1. Stop when a review finds`,
+  `nothing new and real, or after round ${PLAN_REVIEW_ROUNDS}: at most ${PLAN_REVIEW_ROUNDS} rounds, never a round ${PLAN_REVIEW_ROUNDS + 1}.`,
+  `Findings of round ${PLAN_REVIEW_ROUNDS} still get fixed or rejected.`,
+  '4. Add a short "Review" section to the plan: the rounds, the skills the reviewers used, what you fixed,',
+  'and each finding you rejected with the reason.',
+  'If you have no Agent tool: review the plan yourself with the relevant skills, fix it,',
+  'and write in its "Review" section that the review was not independent.',
+].join('\n')
+
+// The reviewer does not share the writer's folder, so it gets an absolute path. Write and Edit ask for absolute
+// paths, so the join with the session folder is a rare fallback (a subagent in a worktree of its own may differ).
+export const absolutePath = (path: string, cwd: string, home: string) => {
+  if (/^~([\\/]|$)/.test(path) && home) return `${home.replace(/[\\/]+$/, '')}${path.slice(1)}`
+  return /^([\\/]|[a-zA-Z]:[\\/])/.test(path) ? path : `${cwd.replace(/[\\/]+$/, '')}/${path.replace(/^\.[\\/]/, '')}`
+}
+
+type WriteResult = { deny?: string; isError?: boolean; context?: readonly string[] }
+// Keyed by the writer too: a subagent's write must not use up the main agent's reminder. Keyed by the absolute
+// path, so `docs/plans/a.md` and `/repo/docs/plans/a.md` are one file. The key is used up only once the note is built.
+async function withPlanReview<R extends WriteResult>($: $, e: { file_path: string; agentId?: string }, result: R, isOn: boolean, asked: Set<string>): Promise<R> {
+  if (!isOn || result.deny !== undefined || result.isError || !isPlanFile(e.file_path)) return result
+  const [cwd, home] = await Promise.all([$.session.cwd(), $.env.get('HOME')])
+  const path = absolutePath(e.file_path, cwd, home ?? '')
+  const key = `${e.agentId ?? ''}:${path}`
+  if (asked.has(key)) return result
+  const note = planReviewNote(path, cwd)
+  asked.add(key)
+  return { ...result, context: [...(result.context ?? []), note] }
+}
 
 // ---- hooks ----
 
@@ -807,18 +859,11 @@ export const register: Register = (on, options) => {
     return result
   }).catch(($, e, next) => next(e))
 
-  // ---- plan review: a plan or design file gets one reminder to review it with the relevant skills ----
+  // ---- plan review: a plan or design file gets one reminder to have a fresh reviewer check it ----
 
   const reviewAsked = new Set<string>() // once per file and writer; a reload starts over, and one more reminder is harmless
-  // Keyed by the writer too: a subagent's write must not use up the main agent's reminder.
-  const withPlanReview = <R extends { deny?: string; isError?: boolean; context?: readonly string[] }>(e: { file_path: string; agentId?: string }, result: R): R => {
-    const key = `${e.agentId ?? ''}:${e.file_path}`
-    if (!isPlanReviewOn || result.deny !== undefined || result.isError || !isPlanFile(e.file_path) || reviewAsked.has(key)) return result
-    reviewAsked.add(key)
-    return { ...result, context: [...(result.context ?? []), PLAN_REVIEW] }
-  }
-  on('tool.call', { tool: 'Write' }, async ($, e, next) => withPlanReview(e, await next(e))).catch(($, e, next) => next(e))
-  on('tool.call', { tool: 'Edit' }, async ($, e, next) => withPlanReview(e, await next(e))).catch(($, e, next) => next(e))
+  on('tool.call', { tool: 'Write' }, async ($, e, next) => withPlanReview($, e, await next(e), isPlanReviewOn, reviewAsked)).catch(($, e, next) => next(e))
+  on('tool.call', { tool: 'Edit' }, async ($, e, next) => withPlanReview($, e, await next(e), isPlanReviewOn, reviewAsked)).catch(($, e, next) => next(e))
 
   // ---- the sessions panel ----
 

@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { isPlanFile, PLAN_REVIEW, cleanName, fit, firstSentence, isDifferentName, isRecapDue, parseRecapReply, shouldAskRename, itermGuid, lastAwaySummary, needsYou, newestRecap, shortModel, paneLayout, lastTitle, age, paneRows, summary, duration, filledCells, headline, liveOthers, planOf, sessionsLine } from '../hooks/register'
+import { isPlanFile, planReviewNote, reviewerPrompt, absolutePath, PLAN_REVIEW_ROUNDS, PROMPT_START, PROMPT_END, cleanName, fit, firstSentence, isDifferentName, isRecapDue, parseRecapReply, shouldAskRename, itermGuid, lastAwaySummary, needsYou, newestRecap, shortModel, paneLayout, lastTitle, age, paneRows, summary, duration, filledCells, headline, liveOthers, planOf, sessionsLine } from '../hooks/register'
 
 const PROPS = { hasSurvey: false, isWorking: false, maxRows: 20, bodyColumns: 120, scroll: { bodyRows: 20, offset: 0 }, view: {} } as never
 const BAND = { plugin: 'herd', component: 'AbovePrompt', props: PROPS } as const
@@ -551,24 +551,67 @@ test('a plan file is a plan, spec or design document, by its path', () => {
     expect(isPlanFile(path)).toBe(false)
 })
 
-test('writing a plan file reminds Claude once to review it with the relevant skills', async ($, on) => {
+test('writing a plan file reminds Claude once to have it reviewed by a fresh reviewer', async ($, on) => {
   mock.clock(on, { now: 1 })
   mock.store(on)
   let isFailing = false
   on('tool.call', () => (isFailing ? { isError: true, result: undefined, text: 'boom' } : { result: 'ok', context: ['from settings'] }) as never)
+  on('session.cwd', () => ({ value: '/repo' }) as never)
+  on('env.get', () => ({ value: '/home/me' }) as never)
+  const note = (path: string) => planReviewNote(`/repo/${path}`, '/repo')
   const write = (file_path: string, tool = 'Write') => $.tool.call({ tool, file_path, content: '' } as never) as Promise<{ context?: string[] }>
   expect((await write('src/app.ts')).context).toEqual(['from settings'])
   isFailing = true
   expect((await write('docs/plans/a.md')).context).toBeUndefined() // a failed write asks for nothing, and does not use up the reminder
   isFailing = false
-  expect((await write('docs/plans/a.md')).context).toEqual(['from settings', PLAN_REVIEW])
+  expect((await write('docs/plans/a.md')).context).toEqual(['from settings', note('docs/plans/a.md')])
   expect((await write('docs/plans/a.md', 'Edit')).context).toEqual(['from settings'])
-  expect((await write('docs/design.md', 'Edit')).context).toEqual(['from settings', PLAN_REVIEW])
+  expect((await write('/repo/docs/plans/a.md', 'Edit')).context).toEqual(['from settings']) // the same file, by its absolute path
+  expect((await write('./docs/plans/a.md', 'Edit')).context).toEqual(['from settings'])
+  expect((await write('docs/design.md', 'Edit')).context).toEqual(['from settings', note('docs/design.md')])
   // a subagent's write does not use up the main agent's reminder
   const by = (agentId?: string) => $.tool.call({ tool: 'Write', file_path: 'docs/plans/b.md', content: '', agentId } as never) as Promise<{ context?: string[] }>
-  expect((await by('sub-1')).context).toEqual(['from settings', PLAN_REVIEW])
-  expect((await by()).context).toEqual(['from settings', PLAN_REVIEW])
+  expect((await by('sub-1')).context).toEqual(['from settings', note('docs/plans/b.md')])
+  expect((await by()).context).toEqual(['from settings', note('docs/plans/b.md')])
   expect((await by()).context).toEqual(['from settings'])
+})
+
+test('the plan review note sends the plan to a fresh reviewer, never a fork, for at most three rounds', () => {
+  const path = '/repo/my docs/plans/2026-12-13-auth.md' // a space in the path
+  const note = planReviewNote(path, '/repo')
+  expect(PLAN_REVIEW_ROUNDS).toBe(3)
+  expect(note).toContain('do not review the plan yourself')
+  expect(note).toContain('general-purpose')
+  expect(note).toMatch(/never `fork`/)
+  // the loop: round 1 is the first review, no fourth round, the last round's findings are still handled
+  expect(note).toContain('The first review is round 1')
+  expect(note).toContain('at most 3 rounds, never a round 4')
+  expect(note).toContain('Findings of round 3 still get fixed or rejected')
+  expect(note).toContain('rejected before that comes back counts as handled')
+  expect(note).toContain('"Review" section')
+  // the condition comes first, so a subagent writer does not stall on "do not review it yourself"
+  expect(note.indexOf('If you have the Agent tool')).toBeLessThan(note.indexOf('do not review the plan yourself'))
+  expect(note).not.toContain('you are a subagent') // a subagent may have the Agent tool
+  expect(note).toMatch(/no Agent tool[\s\S]*not independent/)
+  // the reviewer prompt sits between the two markers, word for word, with the real path once, in backticks
+  const inside = note.slice(note.indexOf(PROMPT_START) + PROMPT_START.length, note.indexOf(PROMPT_END)).trim()
+  expect(inside).toBe(reviewerPrompt(path, '/repo'))
+  expect(inside).toContain('the project in `/repo`')
+  expect(inside.split(path).length - 1).toBe(1)
+  expect(inside).toContain('`' + path + '`')
+  expect(inside).not.toMatch(/^\d\./m) // lettered steps, so they do not mix with the note's numbered steps
+  expect(inside).toContain('Do not edit')
+  expect(inside).toContain('CLAUDE.md')
+  expect(inside).toMatch(/invoke/i)
+})
+
+test('the reviewer gets an absolute path, because it does not share the writer\'s folder', () => {
+  expect(absolutePath('docs/plans/a.md', '/repo', '/home/me')).toBe('/repo/docs/plans/a.md')
+  expect(absolutePath('./docs/plans/a.md', '/repo/', '/home/me')).toBe('/repo/docs/plans/a.md')
+  expect(absolutePath('/abs/plans/a.md', '/repo', '/home/me')).toBe('/abs/plans/a.md')
+  expect(absolutePath('~/.claude/plans/x.md', '/repo', '/home/me/')).toBe('/home/me/.claude/plans/x.md')
+  expect(absolutePath('C:\\repo\\plans\\a.md', '/x', '')).toBe('C:\\repo\\plans\\a.md')
+  expect(absolutePath('\\\\server\\share\\plans\\a.md', '/x', '')).toBe('\\\\server\\share\\plans\\a.md')
 })
 
 test('with plan review off, a plan file gets no reminder', { options: { planReview: false } }, async ($, on) => {

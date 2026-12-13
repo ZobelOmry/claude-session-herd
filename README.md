@@ -96,7 +96,7 @@ The list is Claude Code's own session list, so it holds your cloud and Remote Co
 
 ### Sends every plan through a review
 
-When Claude writes a plan, spec or design file (a `plans/` or `specs/` folder, `design.md`, `auth-plan.md`, a plan-mode plan), herd reminds it, once per file, to review the plan with every skill that is relevant before it shows you the plan, and to record in a "Review" section which skills it used and what they changed. The reminder is a note only Claude reads. It costs no model call of its own.
+When Claude writes a plan, spec or design file (a `plans/` or `specs/` folder, `design.md`, `auth-plan.md`, a plan-mode plan), herd tells it, once per file for each writer (the main agent and each subagent), not to review the plan itself. Claude starts a fresh reviewer subagent with no memory of the conversation, the way a code review does, so the review is not biased by how the plan came about. herd writes the reviewer's prompt itself, with the file's full path and the project folder, and Claude sends it word for word. The reviewer checks the plan against every relevant skill and reports findings; Claude fixes them and starts a new reviewer, for at most 3 rounds, then records the rounds, the skills used, the fixes and any rejected findings in a "Review" section. A Claude that cannot start a subagent (for example, a subagent without the Agent tool) reviews the plan itself and writes that the review was not independent. The note is one only Claude reads. herd makes no model call of its own; each review round is one subagent run in your session.
 
 ### Fits whatever width you give it
 
@@ -117,9 +117,9 @@ Wide: the whole dog sits beside the meters. Narrower: labels shorten to `ctx` / 
 
 | Option | Default | What it does |
 |---|---|---|
-| **Fresh recaps** | on | After a turn ends, ask Haiku for a one-line recap (at most one per session every 5 minutes). Off: herd makes no model calls at all, and rows show only Claude Code's own recaps. |
+| **Fresh recaps** | on | After a turn ends, ask Haiku for a one-line recap (at most one per session every 5 minutes). Off: herd makes no Haiku calls, and rows show only Claude Code's own recaps. |
 | **Rename suggestions** | on | Offer a better session name now and then, from the same Haiku call. Needs Fresh recaps. |
-| **Plan review** | on | Remind Claude, once per plan, spec or design file, to review it with every relevant skill. Off: no reminder. |
+| **Plan review** | on | Once per plan, spec or design file, tell Claude to have it reviewed by a fresh reviewer subagent against every relevant skill, for at most 3 rounds. Off: no reminder. |
 | **Session mentions** | on | `@` in the prompt box lists your other sessions; a prompt that starts with `@session` goes to that session. Off: `@` lists only files again. |
 
 Change them in `/config`, where each shows as a row of its own.
@@ -140,12 +140,12 @@ Change them in `/config`, where each shows as a row of its own.
 - **"Have you seen it?"** is one `osascript` call that asks iTerm2 whether that tab is in front. It only runs while a reply is waiting. If macOS denies the permission, herd assumes you've seen it rather than nagging you about every turn.
 - **The jump** is another `osascript` call that selects the tab by its iTerm2 session id. Only a validated id goes into it.
 - **Mentions** use Claude Code's own session list (the `ListAgents` tool: read at most once every 20 seconds while you type, and again at send time if you name a session opened in the last few seconds) and its own message delivery, the one `SendMessage` uses. herd adds no channel of its own.
-- **Nothing leaves your machine** except the optional Haiku recap, which goes through Claude Code's own API client like any other request, and a message you @ to a cloud or Remote Control session, which Claude Code delivers through its own servers.
+- **Nothing leaves your machine** except the optional Haiku recap and the plan reviewer runs, which go through Claude Code's own API client like any other request, and a message you @ to a cloud or Remote Control session, which Claude Code delivers through its own servers.
 
 ## FAQ
 
 **Does it cost tokens?**
-Only the fresh recaps make a model call: one small Haiku call per session, at most every 5 minutes, on the last prompt and reply (a few thousand tokens). Rename suggestions ride on the same call. Turn **Fresh recaps** off and herd makes no model calls. The plan-review reminder and the note for an `@session` in a prompt add a few lines to what Claude reads in that turn.
+Two things cost tokens. The fresh recaps: one small Haiku call per session, at most every 5 minutes, on the last prompt and reply (a few thousand tokens). Rename suggestions ride on the same call. Plan review: up to 3 reviewer subagent runs per plan, spec or design file, each one reading the plan, the project's CLAUDE.md, the code the plan depends on and the skills it uses, plus Claude's own work to fix the findings. Turn **Fresh recaps** and **Plan review** off and herd costs nothing. The note for an `@session` in a prompt adds a few lines to what Claude reads in that turn.
 
 **I use Terminal.app / Ghostty / tmux / VS Code.**
 The panel, the recaps, the meters and the dog all work. Clicking a row shows a toast instead of jumping, and a finished turn never counts as unseen. Pull requests for other terminals are very welcome.

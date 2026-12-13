@@ -7,7 +7,7 @@
     "recaps": {
       "type": "boolean",
       "title": "Fresh recaps",
-      "description": "After a turn ends, ask Haiku for a one-line recap of the session (at most one every 5 minutes). Off: no model calls; the panel shows only Claude Code's own recaps.",
+      "description": "After a turn ends, ask Haiku for a one-line recap of the session (at most one every 5 minutes). Off: no Haiku calls; the panel shows only Claude Code's own recaps.",
       "default": true
     },
     "renames": {
@@ -19,7 +19,7 @@
     "planReview": {
       "type": "boolean",
       "title": "Plan review",
-      "description": "When Claude writes a plan, spec or design file, remind it once to review the file with every relevant skill before it shows you the plan. No model call of its own.",
+      "description": "When Claude writes a plan, spec or design file, tell it once to have the file reviewed by a fresh reviewer subagent (no prior context, like a code review) against every relevant skill, for at most 3 rounds, before it shows you the plan. No model call of herd's own.",
       "default": true
     },
     "mentions": {
