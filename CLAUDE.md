@@ -9,9 +9,10 @@ herd is a Claude Code plugin ("mod"): a side pane that lists every running Claud
 ## Files
 
 - `hooks/register.tsx` — everything: snapshots, pane, band, recaps, renames, plan review, commands.
+- `hooks/mentions.ts` — @ mentions of other sessions: parsing `ListAgents`, matching, and the bodies of the `prompt.autocomplete` and `prompt.submit` hooks, which `register.tsx` calls (the engine takes one unmatched hook per event per plugin, so mentions add no `session.start` or `prompt.submit` hook of their own).
 - `hooks/collie.ts` — the dog's frames: one letter per pixel, two pixel rows per terminal row, one frame per 500 ms.
 - `types/index.d.ts` — the `$.state` contract; every new atom is declared here.
-- `.claude-plugin/plugin.json` — name `herd`, `userConfig` options (`recaps`, `renames`, `planReview`); `marketplace.json` makes `/plugin install herd --marketplace ZobelOmry/claude-session-herd` work.
+- `.claude-plugin/plugin.json` — name `herd`, `userConfig` options (`recaps`, `renames`, `planReview`, `mentions`); `marketplace.json` makes `/plugin install herd --marketplace ZobelOmry/claude-session-herd` work.
 - `assets/` — README images, rendered with made-up demo sessions (never a capture of real session titles).
 - `assets/stage/stage.html?scene=hero|gif|moods|widths|recap|logo` — the page the images are rendered from (headless Chrome `--screenshot --force-device-scale-factor=2`; the GIF is `&frame=N` frames joined with ffmpeg). Its `sprites.js` is a hand copy of the dog: when `hooks/collie.ts` changes, update it too.
 
@@ -23,6 +24,7 @@ herd is a Claude Code plugin ("mod"): a side pane that lists every running Claud
 - One Haiku call per turn at most, once per 5 min per session, never two in flight; it returns the recap and the rename name together. `recaps: false` means no model call at all.
 - A suggested name passes `cleanName()` before it reaches `/rename`; the rename fallback never writes into the prompt box.
 - A name set with `/rename` (`customTitle`) wins over Claude Code's `aiTitle`.
+- Mentions act only on a prompt the person typed (`origin.kind` `composer`, or `bridge` from the phone; not `isMeta`, not a slash command): a peer's, a schedule's, a plugin's or a `claude -p` (`sdk`) prompt is never relayed or annotated. A `bridge` prompt never refills the terminal box; its failure reason carries the message text instead. The session list is `ListAgents`' text, cached 20 s, a failed read included (it keeps the last good peers), with one read in flight at a time; at submit an unknown handle re-reads a list older than 5 s. A handle ends at the end, a space, `,:;!?)` or a closing `.`, so `@docs/x`, `@a.ts`, `@a-b.md` stay file mentions. After leading handles only spaces, `,:;` and a spaced dash are cut, so a message that starts with `.env` or `-v` stays whole. A prompt is a direct message only when EVERY leading handle is a session and it has no attachment; then each send runs (a throw counts as a failed send) and the prompt is dropped, no turn here and no `lastPrompt`. A failed send, or a mention with no message, refills the box 100 ms later with only the failed handles, and only while the box is empty or still holds the dropped prompt; else a toast holds the text. A handle anywhere else adds one context note with each session's SendMessage address. The generic `tool.call` hook passes `ListAgents` straight through, so a listing never clears "needs you". No model call.
 - Plan review is a reminder, never a block: `isPlanFile(path)` decides by the file name and its own folder alone, the `Write` / `Edit` hooks append `PLAN_REVIEW` to the result's `context` once per file and writer (main agent or subagent) per module load, and a denied or failed write gets none. It makes no model call and keeps the context other hooks attached.
 
 ## Done loop: every change, before saying done

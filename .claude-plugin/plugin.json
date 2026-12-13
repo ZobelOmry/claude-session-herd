@@ -21,6 +21,12 @@
       "title": "Plan review",
       "description": "When Claude writes a plan, spec or design file, remind it once to review the file with every relevant skill before it shows you the plan. No model call of its own.",
       "default": true
+    },
+    "mentions": {
+      "type": "boolean",
+      "title": "Session mentions",
+      "description": "Type @ in the prompt to pick another session from a list. A prompt that starts with @session goes to that session as a message, and no turn runs here; an @session elsewhere tells Claude how to reach it. No model call of its own.",
+      "default": true
     }
   }
 }

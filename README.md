@@ -85,6 +85,15 @@ The dog acts out what the session you're in is doing:
 
 Type `/pet-demo` to watch all five. Type `/pet` if you'd rather work alone.
 
+### Lets you @ another session
+
+Type `@` in the prompt box and a few letters of a session's name: the matching sessions show under Claude Code's own suggestions, the same way a person shows up in Slack. Pick one and herd writes a short handle, such as `@cart-refactor`.
+
+- **Start the prompt with it** (`@cart-refactor are the tests green?`, or `@cart-refactor: …`) and the rest goes to that session as a message. Nothing runs in this session; a toast says where it went. Start with two handles to send to both. A prompt with an image or file attached runs here instead, so Claude can pass it on with nothing lost.
+- **Put it anywhere else** (`ask @cart-refactor for its test results`) and the prompt runs here as usual. Claude gets a note with that session's address, so it can message it.
+
+The list is Claude Code's own session list, so it holds your cloud and Remote Control sessions too. A message to an offline session is not delivered: herd says so and puts the prompt back in the box, with only the sessions that failed. If you already typed something new, herd leaves your draft alone and shows the message in a toast. From the phone, the failure note repeats your message instead. File mentions like `@src/app.ts` or `@notes.md` work as before, even when a session has the same name as the folder or file. Only prompts you type count, in the terminal or from your phone through Remote Control: a message from another session, a schedule or a `claude -p` script that starts with `@` is never passed on.
+
 ### Sends every plan through a review
 
 When Claude writes a plan, spec or design file (a `plans/` or `specs/` folder, `design.md`, `auth-plan.md`, a plan-mode plan), herd reminds it, once per file, to review the plan with every skill that is relevant before it shows you the plan, and to record in a "Review" section which skills it used and what they changed. The reminder is a note only Claude reads. It costs no model call of its own.
@@ -111,6 +120,7 @@ Wide: the whole dog sits beside the meters. Narrower: labels shorten to `ctx` / 
 | **Fresh recaps** | on | After a turn ends, ask Haiku for a one-line recap (at most one per session every 5 minutes). Off: herd makes no model calls at all, and rows show only Claude Code's own recaps. |
 | **Rename suggestions** | on | Offer a better session name now and then, from the same Haiku call. Needs Fresh recaps. |
 | **Plan review** | on | Remind Claude, once per plan, spec or design file, to review it with every relevant skill. Off: no reminder. |
+| **Session mentions** | on | `@` in the prompt box lists your other sessions; a prompt that starts with `@session` goes to that session. Off: `@` lists only files again. |
 
 Change them in `/config`, where each shows as a row of its own.
 
@@ -129,12 +139,13 @@ Change them in `/config`, where each shows as a row of its own.
 - **Titles and Claude Code's recaps** come from the session's own transcript. A name you set with `/rename` wins over the one Claude Code picked.
 - **"Have you seen it?"** is one `osascript` call that asks iTerm2 whether that tab is in front. It only runs while a reply is waiting. If macOS denies the permission, herd assumes you've seen it rather than nagging you about every turn.
 - **The jump** is another `osascript` call that selects the tab by its iTerm2 session id. Only a validated id goes into it.
-- **Nothing leaves your machine** except the optional Haiku recap, which goes through Claude Code's own API client like any other request.
+- **Mentions** use Claude Code's own session list (the `ListAgents` tool: read at most once every 20 seconds while you type, and again at send time if you name a session opened in the last few seconds) and its own message delivery, the one `SendMessage` uses. herd adds no channel of its own.
+- **Nothing leaves your machine** except the optional Haiku recap, which goes through Claude Code's own API client like any other request, and a message you @ to a cloud or Remote Control session, which Claude Code delivers through its own servers.
 
 ## FAQ
 
 **Does it cost tokens?**
-Only the fresh recaps: one small Haiku call per session, at most every 5 minutes, on the last prompt and reply (a few thousand tokens). Rename suggestions ride on the same call. Turn **Fresh recaps** off and herd costs nothing.
+Only the fresh recaps make a model call: one small Haiku call per session, at most every 5 minutes, on the last prompt and reply (a few thousand tokens). Rename suggestions ride on the same call. Turn **Fresh recaps** off and herd makes no model calls. The plan-review reminder and the note for an `@session` in a prompt add a few lines to what Claude reads in that turn.
 
 **I use Terminal.app / Ghostty / tmux / VS Code.**
 The panel, the recaps, the meters and the dog all work. Clicking a row shows a toast instead of jumping, and a finished turn never counts as unseen. Pull requests for other terminals are very welcome.

@@ -6,6 +6,7 @@ import type { Flash, Recap, RenameAsk, SessionSnap, Task, Usage } from '../types
 // ---- art: the border collie, generated into ./collie (one letter per pixel; '.' is transparent) ----
 
 import { HEAD, PALETTE, SITTING } from './collie'
+import { mentionRows, mentionSubmit, warmPeers } from './mentions'
 import type { Mood, Sprite } from './collie'
 
 const WIDTH = HEAD.width // both poses are 12 wide
@@ -651,6 +652,7 @@ export const register: Register = (on, options) => {
   const isRecapOn = options.recaps !== false
   const isRenameOn = options.renames !== false
   const isPlanReviewOn = options.planReview !== false
+  const isMentionsOn = options.mentions !== false
 
   on('session.start', async ($, e, next) => {
     const started = await next(e)
@@ -672,6 +674,7 @@ export const register: Register = (on, options) => {
     $.clock.every(SNAP_MS, () => void refresh($).catch(() => {}))
     void refreshTranscript($).catch(() => {})
     void refresh($).catch(() => {})
+    if (isMentionsOn) void warmPeers($).catch(() => {})
     return started
   })
 
@@ -734,12 +737,15 @@ export const register: Register = (on, options) => {
 
   // Typing in this session is seeing it: the finished turn no longer waits, and its prompt feeds the next recap.
   on('prompt.submit', async ($, e, next) => {
-    await update($, lastPromptAtom, () => e.text)
     if (await read($, unseenAtom)) {
       await update($, unseenAtom, () => false)
       await writeSnap($).catch(() => {})
     }
-    return next(e)
+    // a typed prompt that starts with @session goes to that session instead, and is no prompt of this one (hooks/mentions.ts)
+    const decided = isMentionsOn ? await mentionSubmit($, e) : { e }
+    if ('drop' in decided) return decided
+    await update($, lastPromptAtom, () => decided.e.text)
+    return next(decided.e)
   })
 
   // The permission dialog is about to ask the person: the dog barks for you until it is answered.
@@ -749,6 +755,7 @@ export const register: Register = (on, options) => {
   })
   // ponytail: one flag, so with parallel dialogs the first answer clears it; a per-call set if that matters
   on('tool.call', async ($, e, next) => {
+    if (e.tool === 'ListAgents') return next(e) // never asks; mentions read it while a dialog may be open
     try {
       return await next(e)
     } finally {
@@ -1038,4 +1045,7 @@ export const register: Register = (on, options) => {
     )
     return ask ? <Box flexDirection="column" rowGap={1}>{ask}{band}</Box> : band
   })
+
+  // @ another session from the prompt box: the rows (hooks/mentions.ts)
+  on('prompt.autocomplete', { token: /^@/ }, async ($, e, next) => (isMentionsOn ? mentionRows($, e, next) : next(e)))
 }
