@@ -22,12 +22,13 @@ export type Peer = {
 export type MentionDecision = { drop: string } | { e: PromptSubmitInput }
 
 const PEERS_MS = 20_000 // a listing, good or failed, stands this long while you type
+const LIST_TIMEOUT_MS = 2_000 // a slow listing never holds a prompt or the rows longer than this
 const RECHECK_MS = 5_000 // at submit, an unknown handle re-reads a listing older than this
 const MAX_ROWS = 8
 const REFILL_MS = 100 // after the engine has emptied the box for the dropped prompt
 
 // A handle: a slug, ended by the end, a space, `,:;!?)` or a closing `.`; `@a/b`, `@a.ts`, `@a-b.md` are file mentions.
-const HANDLE = String.raw`@([a-z0-9](?:[a-z0-9-]*[a-z0-9])?)(?=$|[\s,:;!?)]|\.(?:\s|$))`
+const HANDLE = String.raw`@([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)(?=$|[\s,:;!?)]|\.(?:\s|$))` // typed in any case
 const MENTION = new RegExp(String.raw`(?:^|\s)${HANDLE}`, 'g')
 // Between and after leading handles: spaces, `,:;`, a closing `.`, or a dash with a space on each side (`@a - hi`).
 // Never a bare `.` or `-`: `@a .env is missing` and `@a -v fails` keep their message whole.
@@ -79,10 +80,10 @@ export function matchPeers(query: string, peers: readonly Peer[]): Peer[] {
 export function splitLeading(text: string): { slugs: string[]; body: string } {
   const m = LEADING.exec(text)
   if (!m?.[1]) return { slugs: [], body: text }
-  return { slugs: [...m[1].matchAll(new RegExp(HANDLE, 'g'))].map(x => x[1] ?? ''), body: text.slice(m[0].length).trim() }
+  return { slugs: [...m[1].matchAll(new RegExp(HANDLE, 'g'))].map(x => (x[1] ?? '').toLowerCase()), body: text.slice(m[0].length).trim() }
 }
 
-export const mentionsIn = (text: string): string[] => [...text.matchAll(MENTION)].map(m => m[1] ?? '')
+export const mentionsIn = (text: string): string[] => [...text.matchAll(MENTION)].map(m => (m[1] ?? '').toLowerCase())
 
 // `@path/to/file`, `@file.ts`, `@~/x` stay the engine's file mentions.
 export const isFileToken = (query: string): boolean => /[/.~]/.test(query)
@@ -100,9 +101,16 @@ let peerCache: { at: number; peers: Peer[] } | null = null
 let inFlight: Promise<Peer[]> | null = null
 
 async function listPeers($: $, now: number): Promise<Peer[]> {
-  const res = await $.tool.call({ tool: 'ListAgents' }).catch(() => null)
+  let timer: { cancel: () => void } | undefined
+  const late = new Promise<null>(resolve => {
+    timer = $.clock.after(LIST_TIMEOUT_MS, () => resolve(null))
+  })
+  const res = await Promise.race([$.tool.call({ tool: 'ListAgents' }).catch(() => null), late])
+  timer?.cancel()
   const isGood = res !== null && res.deny === undefined && !res.isError && typeof res.text === 'string'
-  if (!isGood) $.ui.log('herd: the session list could not be read; mentions use the last one', { to: 'debug' })
+  if (!isGood) $.ui.log('herd: the session list could not be read in time; mentions use the last one', { to: 'debug' })
+  // a changed layout would parse as "no sessions" and silently end mentions: say so in the debug log
+  if (isGood && !/Peer sessions/.test(res.text ?? '') && /\[[0-9a-z]{4,}\]\s+·/.test(res.text ?? '')) $.ui.log('herd: the ListAgents layout is not the one herd reads', { to: 'debug' })
   peerCache = { at: now, peers: isGood ? parsePeers(res.text ?? '') : (peerCache?.peers ?? []) }
   return peerCache.peers
 }
@@ -162,9 +170,17 @@ export async function mentionSubmit($: $, e: PromptSubmitInput): Promise<Mention
 
   const lead = splitLeading(e.text)
   const targets = [...new Set(lead.slugs)]
-  // a direct message only when every leading mention is a session, and it is text alone:
+  // a direct message only when the prompt starts with a known session's handle, and is text alone:
   // an attachment would not travel, so that prompt runs here and Claude can pass it on
-  if (targets.length === 0 || !targets.every(s => bySlug(s)) || (e.attachments?.length ?? 0) > 0) return withNote
+  if (targets.length === 0 || (e.attachments?.length ?? 0) > 0) return withNote
+  // no leading handle is a session (`@param x, ask @docs-site`): a normal prompt with the note
+  const unknown = targets.filter(s => !bySlug(s))
+  if (unknown.length === targets.length) return withNote
+  // a typo in one of several leading handles: send to no one, and say which handle is wrong
+  if (unknown.length > 0) {
+    putBack(e.text)
+    return { drop: `herd: no session called ${unknown.map(s => `@${s}`).join(', ')}; nothing was sent.` }
+  }
 
   if (!lead.body) {
     putBack(`${targets.map(s => `@${s}`).join(' ')} `)
@@ -184,6 +200,5 @@ export async function mentionSubmit($: $, e: PromptSubmitInput): Promise<Mention
     const keep = by === 'composer' ? '' : ` Your message: ${lead.body}` // the phone gets no refill, so the text rides along
     return { drop: `herd: not delivered to ${failed.map(f => f.line).join('; ')}.${sent.length ? ` Sent to ${sent.join(', ')}.` : ''}${keep}` }
   }
-  $.ui.toast(`Sent to ${sent.join(', ')}`)
   return { drop: `herd: sent to ${sent.join(', ')}.` }
 }

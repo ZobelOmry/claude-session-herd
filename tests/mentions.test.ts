@@ -238,3 +238,61 @@ test('a message typed on the phone is sent too, with no refill of the terminal b
   await clock.advance(100)
   expect(filled).toEqual([])
 })
+
+test('handles match in any case', () => {
+  expect(splitLeading('@Docs-Site ship it')).toEqual({ slugs: ['docs-site'], body: 'ship it' })
+  expect(mentionsIn('ask @Docs-Site now')).toEqual(['docs-site'])
+})
+
+test('a typo in one leading handle sends to no one and names the handle', async ($, on) => {
+  let sends = 0
+  const filled: string[] = []
+  const clock = mock.clock(on, { now: 28_000_000 })
+  mock.store(on)
+  on('tool.call', () => ({ result: {}, text: LISTING }) as never)
+  on('session.send', () => (sends++, { isDelivered: true }))
+  on('prompt.read', () => ({ value: { text: '', cursor: 0 } }) as never)
+  on('prompt.fill', (_, e) => (filled.push(e.text), { isFilled: true }) as never)
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  const out = await $.prompt.submit({ text: '@docs-site @nobdy hi', ...COMPOSER })
+  expect('drop' in out && out.drop).toBe('herd: no session called @nobdy; nothing was sent.')
+  expect(sends).toBe(0)
+  await clock.advance(100)
+  expect(filled).toEqual(['@docs-site @nobdy hi'])
+})
+
+test('an unknown leading @word with a session later is a normal prompt with the note', async ($, on) => {
+  let sends = 0
+  mock.clock(on, { now: 29_000_000 })
+  mock.store(on)
+  on('tool.call', () => ({ result: {}, text: LISTING }) as never)
+  on('session.send', () => (sends++, { isDelivered: true }))
+  on('prompt.submit', (_, e) => ({ text: e.text, context: e.context }))
+  const out = await $.prompt.submit({ text: '@param x is wrong, ask @docs-site', ...COMPOSER })
+  expect('text' in out && out.text).toBe('@param x is wrong, ask @docs-site')
+  expect(String(out.context?.at(-1))).toMatch(/SendMessage to: "docs site"/)
+  expect(sends).toBe(0)
+})
+
+test('a hidden (isMeta) prompt is never touched', async ($, on) => {
+  let lists = 0
+  mock.clock(on, { now: 30_000_000 })
+  mock.store(on)
+  on('tool.call', () => (lists++, { result: {}, text: LISTING }) as never)
+  on('prompt.submit', (_, e) => ({ text: e.text, context: e.context }))
+  const meta = await $.prompt.submit({ text: '@docs-site hi', isMeta: true, ...COMPOSER })
+  expect('text' in meta && meta.text).toBe('@docs-site hi')
+  expect(meta.context ?? []).toEqual([])
+  expect(lists).toBe(0)
+})
+
+test('a listing that never answers is given up after 2 seconds', async ($, on) => {
+  const clock = mock.clock(on, { now: 31_000_000 })
+  mock.store(on)
+  on('tool.call', () => new Promise(() => {}) as never)
+  on('prompt.submit', (_, e) => ({ text: e.text, context: e.context }))
+  const pending = $.prompt.submit({ text: '@docs-site hi', ...COMPOSER })
+  await clock.advance(2_000)
+  const out = await pending
+  expect('text' in out && out.text).toBe('@docs-site hi')
+})
