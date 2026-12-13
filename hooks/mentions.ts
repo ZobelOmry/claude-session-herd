@@ -32,7 +32,7 @@ const HANDLE = String.raw`@([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)(?=$|[\s,:;
 const MENTION = new RegExp(String.raw`(?:^|\s)${HANDLE}`, 'g')
 // Between and after leading handles: spaces, `,:;`, a closing `.`, or a dash with a space on each side (`@a - hi`).
 // Never a bare `.` or `-`: `@a .env is missing` and `@a -v fails` keep their message whole.
-const LEADING = new RegExp(String.raw`^\s*((?:${HANDLE}(?:[,:;]|\.(?=\s|$)|\s+[-—]+(?=\s)|\s)*)+)`)
+const LEAD_ONE = String.raw`\s*${HANDLE}(?:[,:;]|\.(?=\s|$)|\s+[-\u2014]+(?=\s)|\s)*`
 
 export const slugOf = (name: string): string =>
   name
@@ -77,10 +77,20 @@ export function matchPeers(query: string, peers: readonly Peer[]): Peer[] {
 }
 
 // "@a, @b: hello" → slugs [a, b], body "hello"; no leading mention → no slugs.
-export function splitLeading(text: string): { slugs: string[]; body: string } {
-  const m = LEADING.exec(text)
-  if (!m?.[1]) return { slugs: [], body: text }
-  return { slugs: [...m[1].matchAll(new RegExp(HANDLE, 'g'))].map(x => (x[1] ?? '').toLowerCase()), body: text.slice(m[0].length).trim() }
+// With `isSession`, a handle that is no session and was not typed in lowercase (`@Injectable`) ends the
+// handles and starts the message: it is a word of the message, not a typo of a session's handle.
+export function splitLeading(text: string, isSession: (slug: string) => boolean = () => true): { slugs: string[]; body: string } {
+  const one = new RegExp(LEAD_ONE, 'y')
+  const slugs: string[] = []
+  let at = 0
+  for (let m = one.exec(text); m; m = one.exec(text)) {
+    const raw = m[1] ?? ''
+    const slug = raw.toLowerCase()
+    if (!isSession(slug) && raw !== slug) break
+    slugs.push(slug)
+    at = one.lastIndex
+  }
+  return slugs.length ? { slugs, body: text.slice(at).trim() } : { slugs, body: text }
 }
 
 export const mentionsIn = (text: string): string[] => [...text.matchAll(MENTION)].map(m => (m[1] ?? '').toLowerCase())
@@ -100,18 +110,28 @@ export function peerNote(slugs: readonly string[], peers: readonly Peer[]): stri
 let peerCache: { at: number; peers: Peer[] } | null = null
 let inFlight: Promise<Peer[]> | null = null
 
+const listingText = (res: { deny?: string; isError?: true; text?: string }): string | null =>
+  res.deny === undefined && !res.isError && typeof res.text === 'string' ? res.text : null
+
 async function listPeers($: $, now: number): Promise<Peer[]> {
+  const call = $.tool.call({ tool: 'ListAgents' }).then(listingText, () => null)
   let timer: { cancel: () => void } | undefined
-  const late = new Promise<null>(resolve => {
-    timer = $.clock.after(LIST_TIMEOUT_MS, () => resolve(null))
+  const late = new Promise<'late'>(resolve => {
+    timer = $.clock.after(LIST_TIMEOUT_MS, () => resolve('late'))
   })
-  const res = await Promise.race([$.tool.call({ tool: 'ListAgents' }).catch(() => null), late])
+  const text = await Promise.race([call, late])
   timer?.cancel()
-  const isGood = res !== null && res.deny === undefined && !res.isError && typeof res.text === 'string'
-  if (!isGood) $.ui.log('herd: the session list could not be read in time; mentions use the last one', { to: 'debug' })
-  // a changed layout would parse as "no sessions" and silently end mentions: say so in the debug log
-  if (isGood && !/Peer sessions/.test(res.text ?? '') && /\[[0-9a-z]{4,}\]\s+·/.test(res.text ?? '')) $.ui.log('herd: the ListAgents layout is not the one herd reads', { to: 'debug' })
-  peerCache = { at: now, peers: isGood ? parsePeers(res.text ?? '') : (peerCache?.peers ?? []) }
+  if (text === 'late') {
+    // a slow listing still lands in the cache when it comes, so a list that always takes > 2 s still loads
+    void call.then(t => t !== null && void (peerCache = { at: now, peers: parsePeers(t) }))
+    $.ui.log('herd: the session list is slow; mentions use the last one until it comes', { to: 'debug' })
+  } else if (text === null) {
+    $.ui.log('herd: the session list could not be read; mentions use the last one', { to: 'debug' })
+  } else if (!/Peer sessions/.test(text) && /\[[0-9a-z]{4,}\]\s+·/.test(text)) {
+    // a changed layout would parse as "no sessions" and silently end mentions: say so
+    $.ui.log('herd: the ListAgents layout is not the one herd reads', { to: 'debug' })
+  }
+  peerCache = { at: now, peers: typeof text === 'string' && text !== 'late' ? parsePeers(text) : (peerCache?.peers ?? []) }
   return peerCache.peers
 }
 
@@ -168,7 +188,7 @@ export async function mentionSubmit($: $, e: PromptSubmitInput): Promise<Mention
   if (known.length === 0) return { e }
   const withNote = { e: { ...e, context: [...(e.context ?? []), peerNote(known, peers)] } }
 
-  const lead = splitLeading(e.text)
+  const lead = splitLeading(e.text, s => bySlug(s) !== undefined)
   const targets = [...new Set(lead.slugs)]
   // a direct message only when the prompt starts with a known session's handle, and is text alone:
   // an attachment would not travel, so that prompt runs here and Claude can pass it on
@@ -177,9 +197,10 @@ export async function mentionSubmit($: $, e: PromptSubmitInput): Promise<Mention
   const unknown = targets.filter(s => !bySlug(s))
   if (unknown.length === targets.length) return withNote
   // a typo in one of several leading handles: send to no one, and say which handle is wrong
+  const keep = by === 'composer' ? '' : ` Your message: ${e.text}` // the phone gets no refill, so the text rides along
   if (unknown.length > 0) {
     putBack(e.text)
-    return { drop: `herd: no session called ${unknown.map(s => `@${s}`).join(', ')}; nothing was sent.` }
+    return { drop: `herd: no session called ${unknown.map(s => `@${s}`).join(', ')}; nothing was sent.${keep}` }
   }
 
   if (!lead.body) {
@@ -197,8 +218,8 @@ export async function mentionSubmit($: $, e: PromptSubmitInput): Promise<Mention
   if (failed.length > 0) {
     // the box gets back only the sessions that failed, so sending again reaches no one twice
     putBack(`${failed.map(f => `@${f.slug}`).join(' ')} ${lead.body}`)
-    const keep = by === 'composer' ? '' : ` Your message: ${lead.body}` // the phone gets no refill, so the text rides along
-    return { drop: `herd: not delivered to ${failed.map(f => f.line).join('; ')}.${sent.length ? ` Sent to ${sent.join(', ')}.` : ''}${keep}` }
+    const kept = by === 'composer' ? '' : ` Your message: ${lead.body}`
+    return { drop: `herd: not delivered to ${failed.map(f => f.line).join('; ')}.${sent.length ? ` Sent to ${sent.join(', ')}.` : ''}${kept}` }
   }
   return { drop: `herd: sent to ${sent.join(', ')}.` }
 }

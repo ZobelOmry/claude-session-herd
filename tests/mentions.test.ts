@@ -296,3 +296,44 @@ test('a listing that never answers is given up after 2 seconds', async ($, on) =
   const out = await pending
   expect('text' in out && out.text).toBe('@docs-site hi')
 })
+
+test('a capitalised word that is no session ends the handles and starts the message', async ($, on) => {
+  const sent: { to: string; text: string }[] = []
+  mock.clock(on, { now: 32_000_000 })
+  mock.store(on)
+  on('tool.call', () => ({ result: {}, text: LISTING }) as never)
+  on('session.send', (_, e) => (sent.push({ to: e.to, text: e.text }), { isDelivered: true }))
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  const out = await $.prompt.submit({ text: '@docs-site @Injectable breaks DI here', ...COMPOSER })
+  expect(sent).toEqual([{ to: 'docs site', text: '@Injectable breaks DI here' }])
+  expect('drop' in out && out.drop).toBe('herd: sent to docs site.')
+})
+
+test('from the phone, a typo refusal repeats the message', async ($, on) => {
+  mock.clock(on, { now: 33_000_000 })
+  mock.store(on)
+  on('tool.call', () => ({ result: {}, text: LISTING }) as never)
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  const out = await $.prompt.submit({ text: '@docs-site @nobdy ship it', wait: false, origin: { kind: 'bridge' } as never })
+  expect('drop' in out && out.drop).toBe('herd: no session called @nobdy; nothing was sent. Your message: @docs-site @nobdy ship it')
+})
+
+test('a listing slower than 2 seconds still lands in the cache when it comes', async ($, on) => {
+  let answer: (v: unknown) => void = () => {}
+  let lists = 0
+  const sent: string[] = []
+  const clock = mock.clock(on, { now: 34_000_000 })
+  mock.store(on)
+  on('tool.call', () => (lists++, new Promise(r => (answer = r))) as never)
+  on('session.send', (_, e) => (sent.push(e.to), { isDelivered: true }))
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  const first = $.prompt.submit({ text: '@docs-site hi', ...COMPOSER })
+  await clock.advance(2_000)
+  expect('text' in (await first)).toBe(true) // given up: a normal prompt
+  answer({ result: {}, text: LISTING })
+  await clock.advance(1)
+  const second = await $.prompt.submit({ text: '@docs-site hi again', ...COMPOSER })
+  expect(lists).toBe(1)
+  expect(sent).toEqual(['docs site'])
+  expect('drop' in second && second.drop).toBe('herd: sent to docs site.')
+})
