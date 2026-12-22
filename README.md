@@ -35,6 +35,8 @@ At the prompt of any Claude Code session:
 
 Answer `y` to add the marketplace, pick a scope (user scope gives every new session the panel), and that's it. The panel opens on its own when the terminal is wide enough. Type `/sessions` to open it any time.
 
+> **Works best on macOS with iTerm2.** The list, recaps, meters and the dog work in any terminal. Jumping to a tab and knowing whether you've seen a reply use iTerm2's AppleScript, so they are iTerm2-only.
+
 ### Update
 
 Claude Code does not update plugins from a marketplace like this one by itself, unless you turn that on. To get the newest version, run these in a shell, then restart your sessions:
@@ -64,8 +66,6 @@ claude plugin install engineering@knowledge-work-plugins
 ```
 
 Your project's own skills count too: a reviewer looks through them and uses each one that fits.
-
-> **Works best on macOS with iTerm2.** The list, recaps, meters and the dog work in any terminal. Jumping to a tab and knowing whether you've seen a reply use iTerm2's AppleScript, so they are iTerm2-only.
 
 ## What it does
 

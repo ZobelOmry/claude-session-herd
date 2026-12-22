@@ -7,9 +7,9 @@ export const CODE_REVIEW_ROUNDS = 3
 
 // Prose and output (logs, tables, images) are not code. Everything else that Claude edits counts, config files too.
 const CODE_TXT = /(^|[\\/])(requirements|constraints)[^\\/]*\.txt$|(^|[\\/])CMakeLists\.txt$/i
-const NOT_CODE = /\.(md|markdown|txt|rst|log|out|csv|tsv|diff|patch|png|jpe?g|gif|webp|pdf|mp4|zip|gz)$/i
-// What a test run or a build writes: `results.json`, `coverage/…`, `dist/…`.
-const OUTPUT = /(^|[\\/])(coverage|dist|build|node_modules|\.next)[\\/]|(^|[\\/_.-])(results?|reports?|output|coverage)[^\\/]*\.(json|jsonl|xml|html)$/i
+const NOT_CODE = /\.(md|markdown|txt|rst|log|out|csv|tsv|diff|patch|png|jpe?g|gif|webp|pdf|mp4|zip|gz|tgz|db|sqlite3?|pid|pyc)$/i
+// What a test run, a build or git itself writes: `results.json`, `coverage/…`, `dist/…`, `.git/index.lock`.
+const OUTPUT = /(^|[\\/])(coverage|dist|build|node_modules|\.next|\.git)[\\/]|(^|[\\/_.-])(results?|reports?|output|coverage)[^\\/]*\.(json|jsonl|xml|html)$/i
 const TEMP = /^(\/private)?\/(tmp|var\/folders)\//
 // A scratch file in a temp folder is not the change, unless the session itself works in a temp folder.
 export const isCodeFile = (path: string, cwd: string) =>
@@ -93,11 +93,13 @@ export function codeReviewGate() {
         isUnreviewed ||= before.isUnreviewed
       }
     },
-    /** The note that stops this turn, or undefined to let it end. */
-    onStop: (lastMessage: string) => {
+    /** The note that stops this turn, or undefined to let it end. `isBusy`: a subagent still runs, so the work goes on after this stop. */
+    onStop: (lastMessage: string, isBusy = false) => {
+      if (isBusy) return undefined
+      if (!isUnreviewed) return void reset() // no edit is open: the next one is a new change
       if (isAsked) return void reset() // whatever it says now, this change had its stop
       if (!saysReady(lastMessage)) return undefined
-      if (!isUnreviewed || rounds >= CODE_REVIEW_ROUNDS) return void reset()
+      if (rounds >= CODE_REVIEW_ROUNDS) return void reset()
       isAsked = true
       return codeReviewNote(rounds)
     },

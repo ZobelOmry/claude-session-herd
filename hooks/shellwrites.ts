@@ -5,7 +5,11 @@
 import type { EngineInterface as $ } from 'claude-code'
 
 const MAX_PATHS = 200 // two stats each
-const FILE_WORD = /(?:[\w@%+.~-]|\\ |[\\/])*[\w@+~-]\.[a-zA-Z][a-zA-Z0-9]{0,9}(?![\w/])|(?:[\w@%+.~-]|[\\/])*(?:\b(?:Dockerfile|Makefile|Gemfile|Procfile)\b|(?<=^|[\s/\"'>])\.env\b)/g
+const MAX_FOLDERS = 10
+const EXT = '\\.[a-zA-Z][a-zA-Z0-9]{0,9}'
+const BARE = '(?:Dockerfile|Makefile|Gemfile|Procfile|\\.(?:env|npmrc|nvmrc|gitignore|dockerignore|prettierrc|eslintrc|babelrc)(?:\\.\\w+)*)'
+const MAX_WORD = 300 // longer is data (base64), not a path; and it keeps the pattern below fast
+const FILE_NAME = new RegExp(`(?:[^\\\\/]${EXT}|(?:^|[\\\\/])${BARE})$`)
 
 const join = (base: string, path: string) => (/^([\\/]|[a-zA-Z]:[\\/])/.test(path) ? path : `${base.replace(/[\\/]+$/, '')}/${path.replace(/^(\.[\\/])+/, '')}`)
 
@@ -17,11 +21,15 @@ export function shellPaths(command: string, cwd: string, home: string): string[]
   const text = fill(command)
   const folders = [cwd]
   for (const [, quoted, bare] of text.matchAll(/(?:^|[\s;&(])cd\s+(?:["']([^"'\n]+)["']|([^\s;&|()"']+))/g)) folders.push(join(folders.at(-1)!, quoted ?? bare ?? ''))
-  // Quoted words may hold spaces, bare ones may not. The command line itself first: a long heredoc must not use up the limit.
-  const wordsOf = (part: string) => [...(part.match(FILE_WORD) ?? []), ...[...part.matchAll(/["']([^"'\n]* [^"'\n]*\.[a-zA-Z][a-zA-Z0-9]{0,9})["']/g)].map(m => m[1]!)]
-  const line = text.replace(/(<<-?\s*["']?(\w+)["']?[^\n]*\n)[\s\S]*?\n\s*\2(?=\s|$)/g, '$1')
-  const words = [...new Set([...wordsOf(line), ...wordsOf(text)])]
-  return [...new Set(words.flatMap(word => [...new Set(folders)].map(folder => join(folder, word))))]
+  // Quoted words may hold spaces and brackets, bare ones may not. The command line itself first: a long heredoc must not use up the limit.
+  const wordsOf = (part: string) =>
+    [...part.split(/[\s"'`<>|;&(){}=,:$*?!#]+/).map(word => word.replace(/\.+$/, '')), ...[...part.matchAll(/(["'])([^"'\n]{1,300})\1/g)].map(m => m[2]!)].filter(
+      word => word.length <= MAX_WORD && FILE_NAME.test(word),
+    )
+  const line = text.replace(/(<<-?[ \t]*["']?(\w+)["']?[^\n]*\n)[\s\S]*?\n[ \t]*\2(?=\s|$)/g, '$1')
+  const words = [...new Set([...wordsOf(line), ...wordsOf(text)])].slice(0, MAX_PATHS)
+  const bases = [...new Set(folders)].slice(0, MAX_FOLDERS)
+  return [...new Set(words.flatMap(word => bases.map(folder => join(folder, word))))]
 }
 
 type Seen = Map<string, string>

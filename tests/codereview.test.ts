@@ -24,8 +24,8 @@ function setup($: Engine, on: On) {
     edit: (file_path = '/repo/src/app.ts', tool = 'Edit') => $.tool.call({ tool, file_path, notebook_path: file_path } as never),
     agent: (input: object) => $.tool.call({ tool: 'Agent', ...input } as never),
     skill: (skill: string) => $.skill.prompt({ skill, text: 'x' } as never),
-    stop: async (last_assistant_message = 'It is ready to push.') =>
-      ((await $.classic.Stop({ stop_hook_active: false, last_assistant_message } as never)) as { block?: string }).block,
+    stop: async (last_assistant_message = 'It is ready to push.', background_tasks: object[] = []) =>
+      ((await $.classic.Stop({ stop_hook_active: false, last_assistant_message, background_tasks } as never)) as { block?: string }).block,
   }
 }
 
@@ -207,4 +207,56 @@ test('the files a command names, with its folders and variables', () => {
   expect(paths('ls -la && git status')).toEqual([])
   const long = `cat > src/a.ts <<'EOF'\n${Array.from({ length: 300 }, (_, i) => `import './m${i}.js'`).join('\n')}\nEOF\ncat > src/b.ts <<EOF\nx\nEOF`
   expect(paths(long).slice(0, 2)).toEqual(['/repo/src/a.ts', '/repo/src/b.ts']) // before the limit cuts
+})
+
+test('a reviewer in the background keeps the change open, a dev server does not', async ($, on) => {
+  const s = setup($, on)
+  await s.edit()
+  expect(await s.stop()).toBe(codeReviewNote())
+  for (let round = 0; round < 3; round++) {
+    await s.agent({ description: 'Review the diff', prompt: 'x' })
+    expect(await s.stop('The reviewer is running.', [{ id: '1', type: 'subagent', status: 'running' }])).toBeUndefined()
+    await s.edit()
+  }
+  expect(await s.stop()).toBeUndefined() // its one stop is used
+  await s.edit()
+  expect(await s.stop('Ready to push.', [{ id: '2', type: 'shell', status: 'running' }])).toBe(codeReviewNote())
+})
+
+test('a reviewed change that ends without "ready" leaves no rounds behind', async ($, on) => {
+  const s = setup($, on)
+  for (let change = 0; change < 3; change++) {
+    await s.edit()
+    await s.skill('code-review')
+    expect(await s.stop('Pushed to main.')).toBeUndefined()
+  }
+  await s.edit()
+  expect(await s.stop()).toBe(codeReviewNote())
+})
+
+test('route folders, letters of any language and dotfiles are files; git\'s own files and plans are no code', async ($, on) => {
+  const paths = (command: string) => shellPaths(command, '/repo', '/home/me')
+  expect(paths("cat > 'app/(shop)/[id]/page.tsx'")).toContain('/repo/app/(shop)/[id]/page.tsx')
+  expect(paths('cat > app/[id]/page.tsx')).toContain('/repo/app/[id]/page.tsx')
+  expect(paths('cat > src/café.ts')).toContain('/repo/src/café.ts')
+  expect(paths('cat > .gitignore')).toEqual(['/repo/.gitignore'])
+  expect(paths('cat > web/.env.local')).toContain('/repo/web/.env.local')
+  expect(['.git/index.lock', 'dev.db'].some(f => isCodeFile(`/repo/${f}`, '/repo'))).toBe(false)
+  expect(isCodeFile('/repo/package-lock.json', '/repo')).toBe(true)
+  const s = setup($, on)
+  await s.edit('/repo/docs/plans/a.mdx', 'Write')
+  expect(await s.stop()).toBeUndefined()
+})
+
+test('a huge command is read quickly', () => {
+  const time = (command: string) => {
+    const start = Date.now()
+    const { length } = shellPaths(command, '/repo', '/home/me')
+    expect(length).toBeLessThanOrEqual(2000)
+    return Date.now() - start
+  }
+  expect(time(`cat <<EOF${'\n'.repeat(80_000)}`)).toBeLessThan(1000)
+  expect(time(Array.from({ length: 2000 }, (_, i) => `cd d${i} && touch f${i}.ts`).join('\n'))).toBeLessThan(1000)
+  expect(time(`echo ${'QUJD+/'.repeat(35_000)} | base64 -d > a.png`)).toBeLessThan(1000)
+  expect(time(`echo "${'a/b-c.d '.repeat(25_000)}"`)).toBeLessThan(1000)
 })

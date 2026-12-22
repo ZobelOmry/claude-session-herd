@@ -871,17 +871,17 @@ export const register: Register = (on, options) => {
 
   on('tool.call', { tool: 'Write' }, async ($, e, next) => {
     const result = await next(e)
-    if (isCodeReviewOn) await noteEdit($, codeReview, e.file_path, result).catch(() => {})
+    if (isCodeReviewOn && !isPlanFile(e.file_path)) await noteEdit($, codeReview, e.file_path, result).catch(() => {})
     return withPlanReview($, e, result, isPlanReviewOn, reviewAsked).catch(() => result)
   }).catch(($, e, next) => next(e))
   on('tool.call', { tool: 'Edit' }, async ($, e, next) => {
     const result = await next(e)
-    if (isCodeReviewOn) await noteEdit($, codeReview, e.file_path, result).catch(() => {})
+    if (isCodeReviewOn && !isPlanFile(e.file_path)) await noteEdit($, codeReview, e.file_path, result).catch(() => {})
     return withPlanReview($, e, result, isPlanReviewOn, reviewAsked).catch(() => result)
   }).catch(($, e, next) => next(e))
   on('tool.call', { tool: 'NotebookEdit' }, async ($, e, next) => {
     const result = await next(e)
-    if (isCodeReviewOn) await noteEdit($, codeReview, e.notebook_path, result).catch(() => {})
+    if (isCodeReviewOn && !isPlanFile(e.notebook_path)) await noteEdit($, codeReview, e.notebook_path, result).catch(() => {})
     return result
   }).catch(($, e, next) => next(e))
   // A file written by a shell command counts the same. A command that failed may still have written its files.
@@ -915,7 +915,8 @@ export const register: Register = (on, options) => {
   })
   on('classic.Stop', async ($, e, next) => {
     const result = await next(e)
-    const note = isCodeReviewOn ? codeReview.onStop(e.last_assistant_message ?? '') : undefined
+    const isBusy = (e.background_tasks ?? []).some(task => /agent|workflow/.test(task.type)) // not a dev server
+    const note = isCodeReviewOn ? codeReview.onStop(e.last_assistant_message ?? '', isBusy) : undefined
     return note ? { ...result, block: [result.block, note].filter(Boolean).join('\n\n') } : result
   }).catch(($, e, next) => next(e))
 
