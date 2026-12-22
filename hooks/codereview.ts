@@ -9,17 +9,23 @@ export const CODE_REVIEW_ROUNDS = 3
 const CODE_TXT = /(^|[\\/])(requirements|constraints)[^\\/]*\.txt$|(^|[\\/])CMakeLists\.txt$/i
 const NOT_CODE = /\.(md|markdown|txt|rst|log|out|csv|tsv|diff|patch|png|jpe?g|gif|webp|pdf|mp4|zip|gz|tgz|db|sqlite3?|pid|pyc)$/i
 // What a test run, a build or git itself writes: `results.json`, `coverage/…`, `dist/…`, `.git/index.lock`.
-const OUTPUT = /(^|[\\/])(coverage|dist|build|node_modules|\.next|\.git)[\\/]|(^|[\\/_.-])(results?|reports?|output|coverage)[^\\/]*\.(json|jsonl|xml|html)$/i
+const OUTPUT = /(^|[\\/])(coverage|dist|node_modules|\.next|\.git)[\\/]|(^|[\\/_.-])(results?|reports?|output|coverage)[^\\/]*\.(json|jsonl|xml|html)$/i
 const TEMP = /^(\/private)?\/(tmp|var\/folders)\//
+// The path without the folders it shares with the session's: a project may itself live in a folder named `dist`.
+const below = (path: string, cwd: string) => {
+  const [parts, base] = [path.split(/[\\/]/), cwd.split(/[\\/]/)]
+  const shared = parts.findIndex((part, i) => part !== base[i])
+  return shared < 0 ? path : parts.slice(shared).join('/')
+}
 // A scratch file in a temp folder is not the change, unless the session itself works in a temp folder.
 export const isCodeFile = (path: string, cwd: string) =>
-  (CODE_TXT.test(path) || !NOT_CODE.test(path)) && !OUTPUT.test(path) && (!TEMP.test(path) || TEMP.test(`${cwd}/`))
+  (CODE_TXT.test(path) || !NOT_CODE.test(path)) && !OUTPUT.test(below(path, cwd)) && (!TEMP.test(path) || TEMP.test(`${cwd}/`))
 
 const END = '(?=\\s*(?:$|[.!,;:)—–]|-\\s|and\\b))'
 const READY = [
   /\bready (?:to|for) (?:a |the |your |be )?(?:push|ship|merge|commit|deploy|release|review|use|pr\b|pull request|pushed|shipped|merged|committed|deployed|released|reviewed|used)/gi,
   new RegExp(`\\b(?:changes?|code|feature|fix|fixes|implementation|work|refactor|migration|everything|all|it|this) (?:is|are) (?:now )?(?:all )?(?:done|complete|completed|finished|implemented|ready|in place)${END}`, 'gim'),
-  /\b(?:all |\d+ )(?:the )?(?:\d+ )?(?:unit )?tests (?:now )?pass(?:ed|ing)?\b/gi,
+  /\b(?:all |\d+ )(?:the )?(?:\d+ )?(?:unit )?tests (?:now |are (?:now )?)?pass(?:ed|ing)?\b/gi,
   new RegExp(`^[^\\w\\n]*(?:all )?(?:done|finished|implemented|fixed)${END}`, 'gim'),
   /\bI(?:'ve| have) (?:now )?(?:implemented|finished|completed)\b/gi,
 ]
@@ -27,13 +33,15 @@ const READY = [
 const NOT = /(?:\b(?:not|never|cannot|nearly|almost)|n['’]t)(?: \w+){0,2} ?$/i
 const NOT_YET = /\b(?:when|once|until|before|if|unless|will|should|must)\b|['’]ll\b/i
 
+const QUESTION = /^\W*(?:do|does|is|are|shall|can|could|would|want)\b/i
+
 export const saysReady = (message: string) => {
   const text = message.replace(/[*_`]/g, '')
   return READY.some(pattern =>
     [...text.matchAll(pattern)].some(({ index = 0, 0: claim }) => {
       const clause = text.slice(0, index).split(/[.!?;:,\n]/).at(-1) ?? ''
-      const rest = /^[^.!?\n]*[.!?]?/.exec(text.slice(index + claim.length))?.[0] ?? ''
-      return !NOT.test(clause) && !NOT_YET.test(clause) && !rest.endsWith('?')
+      const rest = /^[^.!?\n,;:—–]*[.!?]?/.exec(text.slice(index + claim.length))?.[0] ?? ''
+      return !QUESTION.test(clause) && !NOT.test(clause) && !NOT_YET.test(clause) && !rest.endsWith('?')
     }),
   )
 }

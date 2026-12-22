@@ -103,12 +103,12 @@ test('what counts as "ready"', () => {
   for (const text of [
     'It is ready to push.', 'Ready for review', '**Done.** The parser now handles tabs.', 'Done — 3 files changed', 'All 62 tests pass.',
     'The feature is now complete.', '## Ready to ship', 'Fixed: the race is gone', '✅ All done!', 'I did not touch the API. The change is ready.',
-    'No regressions, and all tests pass.', 'After the refactor, all tests pass.', 'I fixed the crash when the list is empty, and it is ready to push.', '62 tests pass.', 'The change is **done**.', 'I have implemented the feature.',
+    'No regressions, and all tests pass.', 'After the refactor, all tests pass.', 'I fixed the crash when the list is empty, and it is ready to push.', '62 tests pass.', 'All tests are passing.', 'All fixed and ready to push — want me to push it?', "It's ready to push, want me to push?", 'The change is **done**.', 'I have implemented the feature.',
   ]) expect([text, saysReady(text)]).toEqual([text, true])
   for (const text of [
     'It is not ready to push yet.', 'I will say so when it is ready to ship.', 'Once all tests pass, I continue.', "It isn't ready to merge.",
     'Which option do you want?', 'Fixed costs are high in this model.', 'The tests cover the ready state.', 'Before it is done, I need a key.',
-    'Do you want me to make it ready for review?', 'This is implemented in parser.ts; which name do you want?',
+    'Do you want me to make it ready for review?', 'Is it ready to push, or do you want more tests?', 'Ready to push?', 'This is implemented in parser.ts; which name do you want?',
   ]) expect([text, saysReady(text)]).toEqual([text, false])
 })
 
@@ -118,6 +118,8 @@ test('code files, review skills and review agents by name', () => {
   expect(['requirements.txt', 'CMakeLists.txt', 'Dockerfile', 'docs/page.mdx', '.env', 'src/report.ts'].every(f => isCodeFile(`/repo/${f}`, '/repo'))).toBe(true)
   expect(['docs/a.md', 'out.csv', 'shot.png', 'dist/a.js', 'test-results.json'].some(f => isCodeFile(`/repo/${f}`, '/repo'))).toBe(false)
   expect(isCodeFile('/tmp/a.ts', '/repo')).toBe(false)
+  expect(isCodeFile('/home/me/dist/app/src/a.ts', '/home/me/dist/app')).toBe(true) // the project lives in a folder named dist
+  expect(isCodeFile('/repo/packages/build/index.ts', '/repo/web')).toBe(true)
   expect(isCodeFile('/tmp/demo/a.ts', '/tmp/demo')).toBe(true) // the session works in a temp folder
   expect(['code-review', 'engineering:code-review', 'review', 'pr-tools:review-pr'].every(isReviewSkill)).toBe(true)
   expect(['herd:plan-review', 'design:accessibility-review', 'simplify', 'superpowers:requesting-code-review'].some(isReviewSkill)).toBe(false)
