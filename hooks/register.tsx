@@ -6,7 +6,9 @@ import type { Flash, Recap, RenameAsk, SessionSnap, Task, Usage } from '../types
 // ---- art: the border collie, generated into ./collie (one letter per pixel; '.' is transparent) ----
 
 import { HEAD, PALETTE, SITTING } from './collie'
+import { codeReviewGate, isCodeFile, isReviewAgent, isReviewSkill, noteEdit } from './codereview'
 import { mentionRows, mentionSubmit, warmPeers } from './mentions'
+import { filesBefore, filesChanged } from './shellwrites'
 import type { Mood, Sprite } from './collie'
 
 const WIDTH = HEAD.width // both poses are 12 wide
@@ -646,9 +648,9 @@ export const reviewerPrompt = (path: string, project: string) => [
   `Review the plan, spec or design in the file \`${path}\`. It is for the project in \`${project}\`.`,
   'You have no other context, and that is on purpose: judge the file as a new reader.',
   'a. Read the file, and the CLAUDE.md files of the project. Look at the project\'s code where the plan depends on it.',
-  'b. Go through the skills available to you and pick every one that is relevant to what the plan covers',
-  '(its structure, architecture, tests, security, UI or UX, data, and the project\'s own skills). Invoke each one',
-  'and check the plan against it. Do not review from memory of the skill.',
+  'b. Invoke the skill `herd:plan-review` first: it is the base checklist. Then go through the other skills available to you',
+  'and pick every one that is relevant to what the plan covers (its structure, architecture, tests, security, UI or UX,',
+  'data, and the project\'s own skills). Invoke each one and check the plan against it. Do not review from memory of the skill.',
   'c. Report the findings, most severe first. For each: the skill, the section, the problem and the fix.',
   'A step that only makes sense with context the file does not give is a finding too.',
   'd. End with the skills you used and the ones you left out. If you find nothing, say so.',
@@ -704,7 +706,9 @@ export const register: Register = (on, options) => {
   const isRecapOn = options.recaps !== false
   const isRenameOn = options.renames !== false
   const isPlanReviewOn = options.planReview !== false
+  const isCodeReviewOn = options.codeReview !== false
   const isMentionsOn = options.mentions !== false
+  const codeReview = codeReviewGate()
 
   on('session.start', async ($, e, next) => {
     const started = await next(e)
@@ -732,6 +736,7 @@ export const register: Register = (on, options) => {
 
   on('session.end', async ($, e, next) => {
     isEnded = true
+    codeReview.reset() // a /clear goes on in this same module, with a new conversation
     await update($, tasksAtom, () => ({}))
     await writeSnap($, { isEnded: true }).catch(() => {})
     return next(e)
@@ -862,8 +867,57 @@ export const register: Register = (on, options) => {
   // ---- plan review: a plan or design file gets one reminder to have a fresh reviewer check it ----
 
   const reviewAsked = new Set<string>() // once per file and writer; a reload starts over, and one more reminder is harmless
-  on('tool.call', { tool: 'Write' }, async ($, e, next) => withPlanReview($, e, await next(e), isPlanReviewOn, reviewAsked)).catch(($, e, next) => next(e))
-  on('tool.call', { tool: 'Edit' }, async ($, e, next) => withPlanReview($, e, await next(e), isPlanReviewOn, reviewAsked)).catch(($, e, next) => next(e))
+  // ---- code review: an edit opens a change, a review covers it, and "it is ready" without one is stopped once ----
+
+  on('tool.call', { tool: 'Write' }, async ($, e, next) => {
+    const result = await next(e)
+    if (isCodeReviewOn) await noteEdit($, codeReview, e.file_path, result).catch(() => {})
+    return withPlanReview($, e, result, isPlanReviewOn, reviewAsked).catch(() => result)
+  }).catch(($, e, next) => next(e))
+  on('tool.call', { tool: 'Edit' }, async ($, e, next) => {
+    const result = await next(e)
+    if (isCodeReviewOn) await noteEdit($, codeReview, e.file_path, result).catch(() => {})
+    return withPlanReview($, e, result, isPlanReviewOn, reviewAsked).catch(() => result)
+  }).catch(($, e, next) => next(e))
+  on('tool.call', { tool: 'NotebookEdit' }, async ($, e, next) => {
+    const result = await next(e)
+    if (isCodeReviewOn) await noteEdit($, codeReview, e.notebook_path, result).catch(() => {})
+    return result
+  }).catch(($, e, next) => next(e))
+  // A file written by a shell command counts the same. A command that failed may still have written its files.
+  on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
+    if (!isCodeReviewOn && !isPlanReviewOn) return next(e)
+    // a plan is markdown here: `terraform plan > plan.txt` is output
+    const isPlan = (path: string) => isPlanFile(path) && !/\.txt$/i.test(path)
+    const before = await filesBefore($, e.command, (path, cwd) => isPlan(path) || isCodeFile(path, cwd)).catch(() => null)
+    let result = await next(e)
+    if (result.deny !== undefined || !before) return result
+    try {
+      const changed = await filesChanged($, before)
+      if (isCodeReviewOn && changed.some(file => !isPlanFile(file.path))) codeReview.edited()
+      for (const { path, isGone } of changed)
+        if (isPlan(path) && !isGone) result = await withPlanReview($, { file_path: path, agentId: e.agentId }, result, isPlanReviewOn, reviewAsked)
+    } catch {} // a file check that fails never costs the command's result
+    return result
+  }).catch(($, e, next) => next(e))
+  // Marked when the review starts, so a fix made while it runs, or after it, needs a new one.
+  on('tool.call', { tool: 'Agent' }, async ($, e, next) => {
+    if (!isReviewAgent(e)) return next(e)
+    const undo = codeReview.reviewed()
+    const result = await next(e)
+    if (result.deny !== undefined || result.isError) undo() // no review ran
+    return result
+  }).catch(($, e, next) => next(e))
+  // A skill's expansion, whether the person typed it or Claude called it.
+  on('skill.prompt', async ($, e, next) => {
+    if (isReviewSkill(e.skill)) codeReview.reviewed()
+    return next(e)
+  })
+  on('classic.Stop', async ($, e, next) => {
+    const result = await next(e)
+    const note = isCodeReviewOn ? codeReview.onStop(e.last_assistant_message ?? '') : undefined
+    return note ? { ...result, block: [result.block, note].filter(Boolean).join('\n\n') } : result
+  }).catch(($, e, next) => next(e))
 
   // ---- the sessions panel ----
 

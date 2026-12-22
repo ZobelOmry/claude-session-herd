@@ -35,6 +35,36 @@ At the prompt of any Claude Code session:
 
 Answer `y` to add the marketplace, pick a scope (user scope gives every new session the panel), and that's it. The panel opens on its own when the terminal is wide enough. Type `/sessions` to open it any time.
 
+### Update
+
+Claude Code does not update plugins from a marketplace like this one by itself, unless you turn that on. To get the newest version, run these in a shell, then restart your sessions:
+
+```bash
+claude plugin marketplace update claude-session-herd
+claude plugin update herd@claude-session-herd
+```
+
+To get updates automatically: `/plugin`, then **Marketplaces**, `claude-session-herd`, **Enable auto-update**.
+
+**On version 0.1.0?** Every release up to now had that number, so your copy may be an old one that never updated. The two commands above bring you to the current version.
+
+### Skills that make the reviews better
+
+herd's [plan and code reviews](#sends-every-plan-through-a-review) use the skills you have installed. They work with nothing more: herd ships its own `herd:plan-review` checklist, and Claude Code comes with `code-review`. These two plugins add good ones, and neither is required:
+
+| Plugin | What the reviews use from it |
+|---|---|
+| `superpowers` | `writing-plans`, `brainstorming`, `test-driven-development` |
+| `engineering` | `testing-strategy`, `architecture`, `system-design`, `deploy-checklist` |
+
+```bash
+claude plugin install superpowers@claude-plugins-official
+claude plugin marketplace add anthropics/knowledge-work-plugins
+claude plugin install engineering@knowledge-work-plugins
+```
+
+Your project's own skills count too: a reviewer looks through them and uses each one that fits.
+
 > **Works best on macOS with iTerm2.** The list, recaps, meters and the dog work in any terminal. Jumping to a tab and knowing whether you've seen a reply use iTerm2's AppleScript, so they are iTerm2-only.
 
 ## What it does
@@ -96,7 +126,22 @@ The list is Claude Code's own session list, so it holds your cloud and Remote Co
 
 ### Sends every plan through a review
 
-When Claude writes a plan, spec or design file (a `plans/` or `specs/` folder, `design.md`, `auth-plan.md`, a plan-mode plan), herd tells it, once per file for each writer (the main agent and each subagent), not to review the plan itself. Claude starts a fresh reviewer subagent with no memory of the conversation, the way a code review does, so the review is not biased by how the plan came about. herd writes the reviewer's prompt itself, with the file's full path and the project folder, and Claude sends it word for word. The reviewer checks the plan against every relevant skill and reports findings; Claude fixes them and starts a new reviewer, for at most 3 rounds, then records the rounds, the skills used, the fixes and any rejected findings in a "Review" section. A Claude that cannot start a subagent (for example, a subagent without the Agent tool) reviews the plan itself and writes that the review was not independent. The note is one only Claude reads. herd makes no model call of its own; each review round is one subagent run in your session.
+When Claude writes a plan, spec or design file (a `plans/` or `specs/` folder, `design.md`, `auth-plan.md`, a plan-mode plan), with its own tools or a shell command, herd tells it, once per file for each writer (the main agent and each subagent), not to review the plan itself. Claude starts a fresh reviewer subagent with no memory of the conversation, the way a code review does, so the review is not biased by how the plan came about. herd writes the reviewer's prompt itself, with the file's full path and the project folder, and Claude sends it word for word. The reviewer starts with `herd:plan-review`, the checklist that comes with herd, then checks the plan against every other relevant skill you have, and reports findings; Claude fixes them and starts a new reviewer, for at most 3 rounds, then records the rounds, the skills used, the fixes and any rejected findings in a "Review" section. A Claude that cannot start a subagent (for example, a subagent without the Agent tool) reviews the plan itself and writes that the review was not independent. The note is one only Claude reads. herd makes no model call of its own; each review round is one subagent run in your session.
+
+You can also run the checklist yourself: `/herd:plan-review docs/plans/auth.md`.
+
+### Sends finished code through a review
+
+When Claude says that code is ready ("ready to push", "all tests pass", "Done.") and no code review ran after its last edit, herd stops it once and sends it back to work:
+
+1. Review the full diff with the `code-review` skill, and in the first round with every other skill that fits the change (security, tests, UI, your project's own).
+2. Fix the real findings and run the tests.
+3. Review again if a real bug was fixed, for at most 3 rounds.
+4. Give the final message again, with the rounds, the skills used, the fixes and any rejected findings.
+
+A review you or Claude already ran after the last edit counts, and then nothing is stopped. Claude skips the review for a trivial change (a typo, a comment), or when you told it not to review, and says so.
+
+herd sees the files Claude writes with its own tools and the ones a shell command names (`cat > a.ts`, `sed -i … a.ts`). It does not see a file that a command changes without naming it (a code generator, `git checkout`), or a "ready" that is not in English. It knows a review by the name of the skill or agent, so `/review 123` on somebody else's pull request counts as one too. Prose (`.md`), output (logs, `.csv`, images, `dist/`) and scratch files in a temp folder do not count as code. herd stops each change once at most and trusts Claude with the rounds: it is a strong reminder, not a lock.
 
 ### Fits whatever width you give it
 
@@ -120,6 +165,7 @@ Wide: the whole dog sits beside the meters. Narrower: labels shorten to `ctx` / 
 | **Fresh recaps** | on | After a turn ends, ask Haiku for a one-line recap (at most one per session every 5 minutes). Off: herd makes no Haiku calls, and rows show only Claude Code's own recaps. |
 | **Rename suggestions** | on | Offer a better session name now and then, from the same Haiku call. Needs Fresh recaps. |
 | **Plan review** | on | Once per plan, spec or design file, tell Claude to have it reviewed by a fresh reviewer subagent against every relevant skill, for at most 3 rounds. Off: no reminder. |
+| **Code review** | on | When Claude says that code is ready with no review after the last edit, stop it once to review, fix and review again, for at most 3 rounds. Off: Claude is never stopped. |
 | **Session mentions** | on | `@` in the prompt box lists your other sessions; a prompt that starts with `@session` goes to that session. Off: `@` lists only files again. |
 
 Change them in `/config`, where each shows as a row of its own.
@@ -140,12 +186,12 @@ Change them in `/config`, where each shows as a row of its own.
 - **"Have you seen it?"** is one `osascript` call that asks iTerm2 whether that tab is in front. It only runs while a reply is waiting. If macOS denies the permission, herd assumes you've seen it rather than nagging you about every turn.
 - **The jump** is another `osascript` call that selects the tab by its iTerm2 session id. Only a validated id goes into it.
 - **Mentions** use Claude Code's own session list (the `ListAgents` tool: read at most once every 20 seconds while you type, and again at send time if you name a session opened in the last few seconds) and its own message delivery, the one `SendMessage` uses. herd adds no channel of its own.
-- **Nothing leaves your machine** except the optional Haiku recap and the plan reviewer runs, which go through Claude Code's own API client like any other request, and a message you @ to a cloud or Remote Control session, which Claude Code delivers through its own servers.
+- **Nothing leaves your machine** except the optional Haiku recap and the plan and code reviews, which go through Claude Code's own API client like any other request, and a message you @ to a cloud or Remote Control session, which Claude Code delivers through its own servers.
 
 ## FAQ
 
 **Does it cost tokens?**
-Two things cost tokens. The fresh recaps: one small Haiku call per session, at most every 5 minutes, on the last prompt and reply (a few thousand tokens). Rename suggestions ride on the same call. Plan review: up to 3 reviewer subagent runs per plan, spec or design file, each one reading the plan, the project's CLAUDE.md, the code the plan depends on and the skills it uses, plus Claude's own work to fix the findings. Turn **Fresh recaps** and **Plan review** off and herd costs nothing. The note for an `@session` in a prompt adds a few lines to what Claude reads in that turn.
+Three things cost tokens. The fresh recaps: one small Haiku call per session, at most every 5 minutes, on the last prompt and reply (a few thousand tokens). Rename suggestions ride on the same call. Plan review: up to 3 reviewer subagent runs per plan, spec or design file, each one reading the plan, the project's CLAUDE.md, the code the plan depends on and the skills it uses, plus Claude's own work to fix the findings. Code review: up to 3 reviews of the diff per finished change, plus the fixes. It is the largest cost on a big diff. Turn **Fresh recaps**, **Plan review** and **Code review** off and herd costs almost nothing: only the one-line description of its `plan-review` skill, which Claude reads in every session. The note for an `@session` in a prompt adds a few lines to what Claude reads in that turn.
 
 **I use Terminal.app / Ghostty / tmux / VS Code.**
 The panel, the recaps, the meters and the dog all work. Clicking a row shows a toast instead of jumping, and a finished turn never counts as unseen. Pull requests for other terminals are very welcome.
@@ -166,7 +212,7 @@ claude plugin validate .         # what the engine will load, and what it would 
 
 Before you open a pull request, run the done loop in [`CLAUDE.md`](CLAUDE.md): review until clean, test end to end, test the UI in Chrome, check the ask.
 
-The dog's frames are plain text in [`hooks/collie.ts`](hooks/collie.ts): one letter per pixel, two pixel rows per terminal row. Everything else lives in [`hooks/register.tsx`](hooks/register.tsx).
+The dog's frames are plain text in [`hooks/collie.ts`](hooks/collie.ts): one letter per pixel, two pixel rows per terminal row. The @ mentions are in [`hooks/mentions.ts`](hooks/mentions.ts), the code review loop is in [`hooks/codereview.ts`](hooks/codereview.ts), the check for files a shell command wrote is in [`hooks/shellwrites.ts`](hooks/shellwrites.ts), and the plan checklist is in [`skills/plan-review/SKILL.md`](skills/plan-review/SKILL.md). Everything else lives in [`hooks/register.tsx`](hooks/register.tsx).
 
 ## License
 

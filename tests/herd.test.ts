@@ -602,6 +602,7 @@ test('the plan review note sends the plan to a fresh reviewer, never a fork, for
   expect(inside).not.toMatch(/^\d\./m) // lettered steps, so they do not mix with the note's numbered steps
   expect(inside).toContain('Do not edit')
   expect(inside).toContain('CLAUDE.md')
+  expect(inside).toContain('`herd:plan-review`') // the checklist herd ships, so a reviewer always has one
   expect(inside).toMatch(/invoke/i)
 })
 

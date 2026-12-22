@@ -1,6 +1,6 @@
 {
   "name": "herd",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A pixel border collie that watches all your sessions",
   "types": "./types/index.d.ts",
   "userConfig": {
@@ -20,6 +20,12 @@
       "type": "boolean",
       "title": "Plan review",
       "description": "When Claude writes a plan, spec or design file, tell it once to have the file reviewed by a fresh reviewer subagent (no prior context, like a code review) against every relevant skill, for at most 3 rounds, before it shows you the plan. No model call of herd's own.",
+      "default": true
+    },
+    "codeReview": {
+      "type": "boolean",
+      "title": "Code review",
+      "description": "When Claude says that code is ready and no code review ran after the last edit, stop it once and have it review the diff, fix the findings and review again, for at most 3 rounds. No model call of herd's own; the reviews use your session's tokens.",
       "default": true
     },
     "mentions": {
