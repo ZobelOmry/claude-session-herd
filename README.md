@@ -35,7 +35,7 @@ At the prompt of any Claude Code session:
 
 Answer `y` to add the marketplace, pick a scope (user scope gives every new session the panel), and that's it. The panel opens on its own when the terminal is wide enough. Type `/sessions` to open it any time.
 
-> **Works best on macOS with iTerm2 or Ghostty (1.3+).** The list, recaps, meters and the dog work in any terminal. Jumping to a tab and knowing whether you've seen a reply use the terminal's AppleScript, so they need one of those two.
+> **Works best on macOS with iTerm2 or Ghostty (1.4+).** The list, recaps, meters and the dog work in any terminal. Jumping to a tab and knowing whether you've seen a reply use the terminal's AppleScript, so they need one of those two.
 
 ### Update
 
@@ -194,7 +194,7 @@ Change them in `/config`, where each shows as a row of its own.
 Three things cost tokens. The fresh recaps: one small Haiku call per session, at most every 5 minutes, on the last prompt and reply (a few thousand tokens). Rename suggestions ride on the same call. Plan review: up to 3 reviewer subagent runs per plan, spec or design file, each one reading the plan, the project's CLAUDE.md, the code the plan depends on and the skills it uses, plus Claude's own work to fix the findings. Code review: up to 3 reviews of the diff per finished change, plus the fixes. It is the largest cost on a big diff. Turn **Fresh recaps**, **Plan review** and **Code review** off and herd costs almost nothing: only the one-line description of its `plan-review` skill, which Claude reads in every session. The note for an `@session` in a prompt adds a few lines to what Claude reads in that turn.
 
 **I use Terminal.app / tmux / VS Code / an older Ghostty.**
-The panel, the recaps, the meters and the dog all work. Clicking a row shows a toast instead of jumping, and a finished turn never counts as unseen. Ghostty needs 1.3 or newer (its first version with AppleScript). Pull requests for other terminals are very welcome.
+The panel, the recaps, the meters and the dog all work. Clicking a row shows a toast instead of jumping, and a finished turn never counts as unseen. Ghostty needs 1.4 or newer: 1.3 has AppleScript, but does not tell a script which tty a tab has. Pull requests for other terminals are very welcome.
 
 **macOS asks whether Claude Code may control iTerm2 (or Ghostty).**
 That's the AppleScript behind the jump and the "seen" check. Allow it to get both; deny it (or set `macos-applescript = false` in Ghostty) and everything else keeps working.

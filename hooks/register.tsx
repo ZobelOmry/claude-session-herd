@@ -363,7 +363,7 @@ const FOCUS_SCRIPT = `on run {sid}
   return "none"
 end run`
 
-// ---- jump to a session: Ghostty (1.3+ scripting). Its AppleScript terminal ids are not in the env
+// ---- jump to a session: Ghostty (1.4+: the first version whose AppleScript has `tty`). Its AppleScript terminal ids are not in the env
 // (GHOSTTY_SURFACE_ID is another id), so a session is found by its tty, which Ghostty reports per terminal ----
 
 // The tty also comes back from the shared folder and goes into a script, so only a macOS tty path passes.
