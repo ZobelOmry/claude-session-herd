@@ -1,6 +1,6 @@
 {
   "name": "herd",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "A pixel border collie that watches all your sessions",
   "types": "./types/index.d.ts",
   "userConfig": {
