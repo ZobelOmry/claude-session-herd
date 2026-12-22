@@ -142,6 +142,8 @@ You can also run the checklist yourself: `/herd:plan-review docs/plans/auth.md`.
 
 ### Sends finished code through a review
 
+<p align="center"><img src="assets/review-gate.png" width="600" alt="The dog holds up a paw in front of the gate to main and stops a sheep with a sign that says ready to push; a second sheep with a magnifying glass checks a scroll under a sign that says round 2/3"></p>
+
 When Claude says that code is ready ("ready to push", "all tests pass", "Done.") and no code review ran after its last edit, herd stops it once and sends it back to work:
 
 1. Review the full diff with the `code-review` skill, and in the first round with every other skill that fits the change (security, tests, UI, your project's own).

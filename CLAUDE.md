@@ -20,7 +20,7 @@ herd is a Claude Code plugin ("mod"): a side pane that lists every running Claud
 - `hooks/collie.ts` — the dog's frames: one letter per pixel, two pixel rows per terminal row, one frame per 500 ms.
 - `types/index.d.ts` — the `$.state` contract; every new atom is declared here.
 - `.claude-plugin/plugin.json` — name `herd`, `userConfig` options (`recaps`, `renames`, `planReview`, `codeReview`, `mentions`); `marketplace.json` makes `/plugin install herd --marketplace ZobelOmry/claude-session-herd` work.
-- `assets/` — README images, rendered with made-up demo sessions (never a capture of real session titles).
+- `assets/` — README images, rendered with made-up demo sessions (never a capture of real session titles). `review-gate.png` is an illustration from an image model, not a render of the stage.
 - `assets/stage/stage.html?scene=hero|gif|moods|widths|recap|logo` — the page the images are rendered from (headless Chrome `--screenshot --force-device-scale-factor=2`; the GIF is `&frame=N` frames joined with ffmpeg). Its `sprites.js` is a hand copy of the dog: when `hooks/collie.ts` changes, update it too.
 
 ## Invariants
