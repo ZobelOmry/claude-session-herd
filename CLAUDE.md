@@ -8,7 +8,7 @@ herd is a Claude Code plugin ("mod"): a side pane that lists every running Claud
 
 ## Rule: every push to `main` is a release with a new version
 
-**Raise `version` in `.claude-plugin/plugin.json` in every push that changes what a user gets** (hooks, skills, options, manifest): patch for a fix, minor for a feature. `claude plugin update` compares only that number: with the same number it says "already at the latest version" and keeps the old code (0.1.0 was never raised from October to December 2026, so no install got an update). README, tests and `assets/` alone need no new version.
+**Raise `version` in `.claude-plugin/plugin.json` in every push that changes what a user gets** (hooks, skills, options, manifest): patch for a fix, minor for a feature. `claude plugin update` compares only that number: with the same number it says "already at the latest version" and keeps the old code (0.1.0 was never raised from October to December 2026, so no install got an update). README, tests and `assets/` alone need no new version. Each new version gets its lines in the README's "What's new", and an outside contributor a line under "Contributors".
 
 ## Files
 

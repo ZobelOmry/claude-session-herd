@@ -11,7 +11,7 @@ It barks when one needs you, so none of them sit there waiting while you're thre
 ![macOS + iTerm2 or Ghostty](https://img.shields.io/badge/jump%20to%20tab-macOS%20%2B%20iTerm2%20%7C%20Ghostty-555)
 [![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-[Install](#install) · [What it does](#what-it-does) · [Commands](#commands) · [Settings](#settings) · [How it works](#how-it-works) · [FAQ](#faq)
+[Install](#install) · [What's new](#whats-new) · [What it does](#what-it-does) · [Commands](#commands) · [Settings](#settings) · [How it works](#how-it-works) · [FAQ](#faq)
 
 <img src="assets/demo.gif" width="600" alt="The herd side panel: a session asks for permission and the dog barks, another one finishes, a click jumps to the waiting session">
 
@@ -66,6 +66,16 @@ claude plugin install engineering@knowledge-work-plugins
 ```
 
 Your project's own skills count too: a reviewer looks through them and uses each one that fits.
+
+## What's new
+
+**0.3.0**
+- [Ghostty](#takes-you-there) (1.4+): click a row to jump to its tab, and a finished turn waits until you have seen it. Built by [Omer Aharonian](https://github.com/omeraha).
+
+**0.2.0**
+- [Code review](#sends-finished-code-through-a-review): Claude reviews and fixes its code before it says "ready".
+- [Plan review](#sends-every-plan-through-a-review) comes with its own checklist, `herd:plan-review`, and also sees plans written by a shell command.
+- [Session mentions](#lets-you--another-session): `@` another session to send it a message. Older installs get this now too, because 0.1.0 never updated.
 
 ## What it does
 
@@ -213,6 +223,10 @@ claude plugin validate .         # what the engine will load, and what it would 
 Before you open a pull request, run the done loop in [`CLAUDE.md`](CLAUDE.md): review until clean, test end to end, test the UI in Chrome, check the ask.
 
 The dog's frames are plain text in [`hooks/collie.ts`](hooks/collie.ts): one letter per pixel, two pixel rows per terminal row. The @ mentions are in [`hooks/mentions.ts`](hooks/mentions.ts), the code review loop is in [`hooks/codereview.ts`](hooks/codereview.ts), the check for files a shell command wrote is in [`hooks/shellwrites.ts`](hooks/shellwrites.ts), and the plan checklist is in [`skills/plan-review/SKILL.md`](skills/plan-review/SKILL.md). Everything else lives in [`hooks/register.tsx`](hooks/register.tsx).
+
+## Contributors
+
+- [Omer Aharonian](https://github.com/omeraha): Ghostty support ([#1](https://github.com/ZobelOmry/claude-session-herd/pull/1))
 
 ## License
 
